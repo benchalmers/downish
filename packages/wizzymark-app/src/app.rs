@@ -25,6 +25,7 @@ pub struct WizzymarkApp {
     workspace: TabWorkspace,
     strings: Strings,
     theme: ThemeMode,
+    show_formatting_bar: bool,
     pending_focus_block: Option<usize>,
     last_selection: Option<(usize, usize)>,
     find_open: bool,
@@ -66,6 +67,7 @@ impl WizzymarkApp {
             workspace,
             strings,
             theme,
+            show_formatting_bar: false,
             pending_focus_block: Some(0),
             last_selection: None,
             find_open: false,
@@ -247,6 +249,9 @@ impl WizzymarkApp {
                 self.theme = self.theme.toggle();
                 self.theme.apply(ctx);
             }
+            ChromeAction::ToggleToolbar => {
+                self.show_formatting_bar = !self.show_formatting_bar;
+            }
             ChromeAction::ToggleFind => {
                 self.find_open = !self.find_open;
                 self.find_focus_pending = self.find_open;
@@ -286,7 +291,9 @@ impl WizzymarkApp {
             let ctrl = i.modifiers.command;
             let shift = i.modifiers.shift;
 
-            if ctrl && i.key_pressed(Key::T) {
+            if ctrl && shift && i.key_pressed(Key::T) {
+                triggered = Some(ChromeAction::ToggleToolbar);
+            } else if ctrl && i.key_pressed(Key::T) {
                 triggered = Some(ChromeAction::NewTab);
             } else if ctrl && i.key_pressed(Key::W) {
                 triggered = Some(ChromeAction::CloseTab(self.workspace.active_index));
@@ -394,13 +401,18 @@ impl eframe::App for WizzymarkApp {
                 if let Some(act) = render_tab_bar(ui, &self.workspace, &palette, &self.strings) {
                     pending_action = Some(act);
                 }
-                if let Some(act) = render_formatting_bar(
-                    ui,
-                    &palette,
-                    &self.strings,
-                    self.workspace.active_tab().mode,
-                ) {
-                    pending_action = Some(act);
+                if self.show_formatting_bar {
+                    let active_tab = self.workspace.active_tab();
+                    let active_blk = active_tab.document.blocks.get(active_tab.active_block);
+                    if let Some(act) = render_formatting_bar(
+                        ui,
+                        &palette,
+                        &self.strings,
+                        active_tab.mode,
+                        active_blk,
+                    ) {
+                        pending_action = Some(act);
+                    }
                 }
                 if self.find_open {
                     let focus_find = self.find_focus_pending;
@@ -430,6 +442,7 @@ impl eframe::App for WizzymarkApp {
                     tab.is_dirty(),
                     tab.mode,
                     self.theme,
+                    self.show_formatting_bar,
                     self.error_banner.as_deref(),
                     &palette,
                     &self.strings,

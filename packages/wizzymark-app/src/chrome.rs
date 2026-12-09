@@ -1,8 +1,9 @@
 use eframe::egui::{
-    self, Align, Button, CornerRadius, Frame, Key, Layout, Margin, RichText, Stroke, TextEdit, Vec2,
+    self, Align, Button, CornerRadius, Frame, Key, Layout, Margin, RichText, ScrollArea, Stroke,
+    TextEdit, Vec2, scroll_area::ScrollBarVisibility,
 };
 use wizzymark_core::editor::BlockKind;
-use wizzymark_core::markdown::DocumentStats;
+use wizzymark_core::markdown::{Block, DocumentStats};
 use wizzymark_core::strings::Strings;
 use wizzymark_core::tabs::{EditorMode, TabWorkspace};
 
@@ -18,6 +19,7 @@ pub enum ChromeAction {
     SaveFileAs,
     ToggleMode,
     ToggleTheme,
+    ToggleToolbar,
     ToggleFind,
     FindQueryChanged(String),
     FindNext,
@@ -55,86 +57,133 @@ pub fn render_tab_bar(
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                let reserved_right = 205.0_f32;
+                let strip_width = (ui.available_width() - reserved_right).max(140.0);
 
-                for (idx, tab) in workspace.tabs.iter().enumerate() {
-                    let is_active = idx == workspace.active_index;
-                    let fill = if is_active {
-                        palette.bg_tab_active
-                    } else {
-                        palette.bg_tab_inactive
-                    };
-                    let stroke = if is_active {
-                        Stroke::new(1.0, palette.border)
-                    } else {
-                        Stroke::NONE
-                    };
+                ui.allocate_ui_with_layout(
+                    Vec2::new(strip_width, 28.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ScrollArea::horizontal()
+                            .id_salt("tab_strip_scroll")
+                            .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    for (idx, tab) in workspace.tabs.iter().enumerate() {
+                                        let is_active = idx == workspace.active_index;
+                                        let fill = if is_active {
+                                            palette.bg_tab_active
+                                        } else {
+                                            palette.bg_tab_inactive
+                                        };
+                                        let stroke = if is_active {
+                                            Stroke::new(1.0, palette.border)
+                                        } else {
+                                            Stroke::NONE
+                                        };
 
-                    let tab_frame = Frame::NONE
-                        .fill(fill)
-                        .stroke(stroke)
-                        .corner_radius(CornerRadius {
-                            nw: 6,
-                            ne: 6,
-                            sw: 0,
-                            se: 0,
-                        })
-                        .inner_margin(Margin::symmetric(10, 5));
+                                        let tab_frame = Frame::NONE
+                                            .fill(fill)
+                                            .stroke(stroke)
+                                            .corner_radius(CornerRadius {
+                                                nw: 6,
+                                                ne: 6,
+                                                sw: 0,
+                                                se: 0,
+                                            })
+                                            .inner_margin(Margin::symmetric(10, 5));
 
-                    let resp = tab_frame.show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            if tab.is_dirty() {
-                                ui.label(RichText::new("•").size(14.0).color(palette.dirty_dot));
-                            }
-                            let title = tab.display_title(&strings.untitled_tab);
-                            let label_color = if is_active {
-                                palette.text_primary
-                            } else {
-                                palette.text_muted
-                            };
-                            let title_resp = ui.add(
-                                egui::Label::new(RichText::new(title).size(13.0).color(label_color))
-                                    .sense(egui::Sense::click()),
-                            );
-                            if title_resp.clicked() {
-                                action = Some(ChromeAction::SelectTab(idx));
-                            }
-                            if title_resp.middle_clicked() {
-                                action = Some(ChromeAction::CloseTab(idx));
-                            }
-                            if let Some(path) = &tab.path {
-                                title_resp.on_hover_text(path.display().to_string());
-                            }
+                                        let resp = tab_frame.show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 6.0;
+                                                if tab.is_dirty() {
+                                                    ui.label(
+                                                        RichText::new("•")
+                                                            .size(14.0)
+                                                            .color(palette.dirty_dot),
+                                                    );
+                                                }
+                                                let title =
+                                                    tab.display_title(&strings.untitled_tab);
+                                                let label_color = if is_active {
+                                                    palette.text_primary
+                                                } else {
+                                                    palette.text_muted
+                                                };
+                                                let title_resp = ui.add_sized(
+                                                    Vec2::new(
+                                                        (title.len() as f32 * 7.2).clamp(44.0, 145.0),
+                                                        18.0,
+                                                    ),
+                                                    egui::Label::new(
+                                                        RichText::new(title)
+                                                            .size(13.0)
+                                                            .color(label_color),
+                                                    )
+                                                    .truncate()
+                                                    .sense(egui::Sense::click()),
+                                                );
+                                                if title_resp.clicked() {
+                                                    action = Some(ChromeAction::SelectTab(idx));
+                                                }
+                                                if title_resp.middle_clicked() {
+                                                    action = Some(ChromeAction::CloseTab(idx));
+                                                }
+                                                if let Some(path) = &tab.path {
+                                                    title_resp
+                                                        .on_hover_text(path.display().to_string());
+                                                }
 
-                            let close_btn = ui
-                                .add(
-                                    Button::new(
-                                        RichText::new("×").size(13.0).color(palette.text_muted),
-                                    )
-                                    .frame(false)
-                                    .min_size(Vec2::new(16.0, 16.0)),
-                                )
-                                .on_hover_text(&strings.close_tab_tooltip);
-                            if close_btn.clicked() {
-                                action = Some(ChromeAction::CloseTab(idx));
-                            }
-                        });
-                    });
-                    if resp.response.clicked() && action.is_none() {
-                        action = Some(ChromeAction::SelectTab(idx));
-                    }
-                }
+                                                let close_btn = ui
+                                                    .add(
+                                                        Button::new(
+                                                            RichText::new("×")
+                                                                .size(13.0)
+                                                                .color(palette.text_muted),
+                                                        )
+                                                        .frame(false)
+                                                        .min_size(Vec2::new(16.0, 16.0)),
+                                                    )
+                                                    .on_hover_text(&strings.close_tab_tooltip);
+                                                if close_btn.clicked() {
+                                                    action = Some(ChromeAction::CloseTab(idx));
+                                                }
+                                            });
+                                        });
+                                        if is_active {
+                                            let r = resp.response.rect;
+                                            ui.painter().line_segment(
+                                                [
+                                                    egui::pos2(r.left() + 6.0, r.top() + 1.0),
+                                                    egui::pos2(r.right() - 6.0, r.top() + 1.0),
+                                                ],
+                                                Stroke::new(2.0, palette.accent),
+                                            );
+                                        }
+                                        if resp.response.clicked() && action.is_none() {
+                                            action = Some(ChromeAction::SelectTab(idx));
+                                        }
+                                    }
 
-                let new_btn = ui
-                    .add(
-                        Button::new(RichText::new("+").size(15.0).color(palette.text_primary))
-                            .frame(false)
-                            .min_size(Vec2::new(24.0, 24.0)),
-                    )
-                    .on_hover_text(&strings.new_tab_tooltip);
-                if new_btn.clicked() {
-                    action = Some(ChromeAction::NewTab);
-                }
+                                    let new_btn = ui
+                                        .add(
+                                            Button::new(
+                                                RichText::new("+")
+                                                    .size(15.0)
+                                                    .color(palette.text_primary),
+                                            )
+                                            .frame(false)
+                                            .min_size(Vec2::new(24.0, 24.0)),
+                                        )
+                                        .on_hover_text(&strings.new_tab_tooltip);
+                                    if new_btn.clicked() {
+                                        action = Some(ChromeAction::NewTab);
+                                    }
+                                });
+                            });
+                    },
+                );
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui
@@ -165,14 +214,28 @@ pub fn render_tab_bar(
     action
 }
 
-fn tool_btn(ui: &mut egui::Ui, label: &str, tooltip: &str, palette: &ThemePalette) -> bool {
-    ui.add(
-        Button::new(RichText::new(label).size(12.0).color(palette.text_muted))
-            .frame(false)
-            .min_size(Vec2::new(24.0, 20.0)),
-    )
-    .on_hover_text(tooltip)
-    .clicked()
+fn tool_btn(
+    ui: &mut egui::Ui,
+    label: &str,
+    tooltip: &str,
+    active: bool,
+    palette: &ThemePalette,
+) -> bool {
+    let text_color = if active {
+        palette.accent
+    } else {
+        palette.text_muted
+    };
+    let mut btn = Button::new(RichText::new(label).size(12.0).color(text_color))
+        .min_size(Vec2::new(26.0, 22.0));
+    if active {
+        btn = btn
+            .fill(palette.accent.linear_multiply(0.16))
+            .corner_radius(CornerRadius::same(4));
+    } else {
+        btn = btn.frame(false);
+    }
+    ui.add(btn).on_hover_text(tooltip).clicked()
 }
 
 pub fn render_formatting_bar(
@@ -180,12 +243,19 @@ pub fn render_formatting_bar(
     palette: &ThemePalette,
     strings: &Strings,
     mode: EditorMode,
+    active_block: Option<&Block>,
 ) -> Option<ChromeAction> {
     if mode == EditorMode::Source {
         return None;
     }
 
     let mut action = None;
+    let is_h = |lvl: u8| matches!(active_block, Some(Block::Heading { level, .. }) if *level == lvl);
+    let is_bullet = matches!(active_block, Some(Block::BulletItem { .. }));
+    let is_task = matches!(active_block, Some(Block::TaskItem { .. }));
+    let is_quote = matches!(active_block, Some(Block::Blockquote { .. }));
+    let is_code = matches!(active_block, Some(Block::CodeBlock { .. }));
+
     Frame::NONE
         .fill(palette.bg_canvas)
         .stroke(Stroke::new(0.5, palette.border))
@@ -194,49 +264,55 @@ pub fn render_formatting_bar(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
 
-                if tool_btn(ui, "B", &strings.toolbar_bold_tooltip, palette) {
+                if tool_btn(ui, "B", &strings.toolbar_bold_tooltip, false, palette) {
                     action = Some(ChromeAction::WrapInline("**"));
                 }
-                if tool_btn(ui, "I", &strings.toolbar_italic_tooltip, palette) {
+                if tool_btn(ui, "I", &strings.toolbar_italic_tooltip, false, palette) {
                     action = Some(ChromeAction::WrapInline("*"));
                 }
-                if tool_btn(ui, "`", &strings.toolbar_code_tooltip, palette) {
+                if tool_btn(ui, "`", &strings.toolbar_code_tooltip, false, palette) {
                     action = Some(ChromeAction::WrapInline("`"));
                 }
-                if tool_btn(ui, "S", &strings.toolbar_strike_tooltip, palette) {
+                if tool_btn(ui, "S", &strings.toolbar_strike_tooltip, false, palette) {
                     action = Some(ChromeAction::WrapInline("~~"));
                 }
-                if tool_btn(ui, "Link", &strings.toolbar_link_tooltip, palette) {
+                if tool_btn(ui, "Link", &strings.toolbar_link_tooltip, false, palette) {
                     action = Some(ChromeAction::InsertLink);
                 }
 
                 ui.separator();
 
-                if tool_btn(ui, "H1", &strings.toolbar_h1_tooltip, palette) {
+                if tool_btn(ui, "H1", &strings.toolbar_h1_tooltip, is_h(1), palette) {
                     action = Some(ChromeAction::ConvertBlock(BlockKind::Heading(1)));
                 }
-                if tool_btn(ui, "H2", &strings.toolbar_h2_tooltip, palette) {
+                if tool_btn(ui, "H2", &strings.toolbar_h2_tooltip, is_h(2), palette) {
                     action = Some(ChromeAction::ConvertBlock(BlockKind::Heading(2)));
                 }
-                if tool_btn(ui, "H3", &strings.toolbar_h3_tooltip, palette) {
+                if tool_btn(ui, "H3", &strings.toolbar_h3_tooltip, is_h(3), palette) {
                     action = Some(ChromeAction::ConvertBlock(BlockKind::Heading(3)));
                 }
 
                 ui.separator();
 
-                if tool_btn(ui, "•", &strings.toolbar_bullet_tooltip, palette) {
+                if tool_btn(ui, "•", &strings.toolbar_bullet_tooltip, is_bullet, palette) {
                     action = Some(ChromeAction::ConvertBlock(BlockKind::BulletItem));
                 }
-                if tool_btn(ui, "☐", &strings.toolbar_task_tooltip, palette) {
+                if tool_btn(ui, "☐", &strings.toolbar_task_tooltip, is_task, palette) {
                     action = Some(ChromeAction::ConvertBlock(BlockKind::TaskItem));
                 }
-                if tool_btn(ui, "❝", &strings.toolbar_quote_tooltip, palette) {
+                if tool_btn(ui, "❝", &strings.toolbar_quote_tooltip, is_quote, palette) {
                     action = Some(ChromeAction::ConvertBlock(BlockKind::Blockquote));
                 }
-                if tool_btn(ui, "</>", &strings.toolbar_code_block_tooltip, palette) {
+                if tool_btn(
+                    ui,
+                    "</>",
+                    &strings.toolbar_code_block_tooltip,
+                    is_code,
+                    palette,
+                ) {
                     action = Some(ChromeAction::ConvertBlock(BlockKind::CodeBlock));
                 }
-                if tool_btn(ui, "—", &strings.toolbar_hr_tooltip, palette) {
+                if tool_btn(ui, "—", &strings.toolbar_hr_tooltip, false, palette) {
                     action = Some(ChromeAction::ConvertBlock(BlockKind::HorizontalRule));
                 }
             });
@@ -331,6 +407,7 @@ pub fn render_status_bar(
     is_dirty: bool,
     mode: EditorMode,
     theme: ThemeMode,
+    toolbar_visible: bool,
     error_banner: Option<&str>,
     palette: &ThemePalette,
     strings: &Strings,
@@ -386,6 +463,28 @@ pub fn render_status_bar(
                         .clicked()
                     {
                         action = Some(ChromeAction::ToggleTheme);
+                    }
+
+                    ui.separator();
+
+                    let toolbar_color = if toolbar_visible {
+                        palette.accent
+                    } else {
+                        palette.text_muted
+                    };
+                    if ui
+                        .add(
+                            Button::new(
+                                RichText::new(&strings.toolbar_label)
+                                    .size(11.5)
+                                    .color(toolbar_color),
+                            )
+                            .frame(false),
+                        )
+                        .on_hover_text(&strings.toggle_toolbar_tooltip)
+                        .clicked()
+                    {
+                        action = Some(ChromeAction::ToggleToolbar);
                     }
 
                     ui.separator();
