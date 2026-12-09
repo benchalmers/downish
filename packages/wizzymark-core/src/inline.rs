@@ -202,7 +202,7 @@ pub fn display_char_idx_to_raw_char_idx(raw: &str, display_char_idx: usize) -> u
             continue;
         }
 
-        if display_char_idx <= visible_count + seg_chars {
+        if display_char_idx < visible_count + seg_chars {
             let offset = display_char_idx.saturating_sub(visible_count);
             return raw_count + offset;
         }
