@@ -12,7 +12,7 @@ use crate::chrome::{
     ChromeAction, UnsavedDecision, render_find_bar, render_formatting_bar, render_status_bar,
     render_tab_bar, render_unsaved_dialog,
 };
-use crate::theme::ThemeMode;
+use crate::theme::{ThemeMode, install_native_fonts};
 use crate::wysiwyg::{render_source_editor, render_wysiwyg_document};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,7 @@ impl WizzymarkApp {
     pub fn new(cc: &eframe::CreationContext<'_>, initial_files: Vec<PathBuf>) -> Self {
         let strings = Strings::load_default();
         let theme = ThemeMode::Dark;
+        install_native_fonts(&cc.egui_ctx);
         theme.apply(&cc.egui_ctx);
 
         let mut workspace = TabWorkspace::new();

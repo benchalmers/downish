@@ -1,4 +1,86 @@
-use eframe::egui::{self, Color32, Stroke, Visuals};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Stroke, Visuals};
+
+pub fn font_family_bold() -> FontFamily {
+    FontFamily::Name("wizzymark_bold".into())
+}
+
+pub fn font_family_italic() -> FontFamily {
+    FontFamily::Name("wizzymark_italic".into())
+}
+
+pub fn font_family_bold_italic() -> FontFamily {
+    FontFamily::Name("wizzymark_bold_italic".into())
+}
+
+fn load_windows_font(file_name: &str) -> Option<Arc<FontData>> {
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let path = PathBuf::from(windir).join("Fonts").join(file_name);
+    let bytes = fs::read(path).ok()?;
+    Some(Arc::new(FontData::from_owned(bytes)))
+}
+
+pub fn install_native_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    let default_prop = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let default_mono = fonts
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+
+    if let Some(regular) = load_windows_font("segoeui.ttf") {
+        fonts.font_data.insert("segoe_regular".into(), regular);
+        fonts
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .insert(0, "segoe_regular".into());
+    }
+
+    let mut bold_chain = default_prop.clone();
+    if let Some(bold) =
+        load_windows_font("segoeuib.ttf").or_else(|| load_windows_font("seguisb.ttf"))
+    {
+        fonts.font_data.insert("segoe_bold".into(), bold);
+        bold_chain.insert(0, "segoe_bold".into());
+    }
+    fonts.families.insert(font_family_bold(), bold_chain);
+
+    let mut italic_chain = default_prop.clone();
+    if let Some(italic) = load_windows_font("segoeuii.ttf") {
+        fonts.font_data.insert("segoe_italic".into(), italic);
+        italic_chain.insert(0, "segoe_italic".into());
+    }
+    fonts.families.insert(font_family_italic(), italic_chain);
+
+    let mut bold_italic_chain = default_prop;
+    if let Some(bold_italic) = load_windows_font("segoeuiz.ttf") {
+        fonts
+            .font_data
+            .insert("segoe_bold_italic".into(), bold_italic);
+        bold_italic_chain.insert(0, "segoe_bold_italic".into());
+    }
+    fonts
+        .families
+        .insert(font_family_bold_italic(), bold_italic_chain);
+
+    let mut mono_chain = default_mono;
+    if let Some(mono) = load_windows_font("consola.ttf") {
+        fonts.font_data.insert("consolas".into(), mono);
+        mono_chain.insert(0, "consolas".into());
+    }
+    fonts.families.insert(FontFamily::Monospace, mono_chain);
+
+    ctx.set_fonts(fonts);
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeMode {
@@ -94,7 +176,17 @@ pub fn heading_font_size(level: u8) -> f32 {
         2 => 22.0,
         3 => 18.5,
         4 => 16.5,
-        5 => 15.0,
-        _ => 14.0,
+        5 => 15.5,
+        _ => 14.5,
+    }
+}
+
+pub fn heading_top_space(level: u8) -> f32 {
+    match level {
+        1 => 18.0,
+        2 => 16.0,
+        3 => 12.0,
+        4 => 10.0,
+        _ => 8.0,
     }
 }

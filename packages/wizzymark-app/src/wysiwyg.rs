@@ -11,7 +11,10 @@ use wizzymark_core::markdown::{Block, Document};
 use wizzymark_core::search::SearchMatch;
 use wizzymark_core::strings::Strings;
 
-use crate::theme::{ThemePalette, heading_font_size};
+use crate::theme::{
+    ThemePalette, font_family_bold, font_family_bold_italic, font_family_italic,
+    heading_font_size, heading_top_space,
+};
 
 pub struct WysiwygOutput {
     pub updated_doc: Option<Document>,
@@ -36,6 +39,7 @@ impl WysiwygOutput {
 fn build_inline_display_job(
     text: &str,
     base_size: f32,
+    bold_base: bool,
     italic_base: bool,
     palette: &ThemePalette,
     search_query: &str,
@@ -43,51 +47,65 @@ fn build_inline_display_job(
     let mut job = LayoutJob::default();
     let spans = parse_inline(text);
     let query_lower = search_query.to_lowercase();
+    let base_family = match (bold_base, italic_base) {
+        (true, true) => font_family_bold_italic(),
+        (true, false) => font_family_bold(),
+        (false, true) => font_family_italic(),
+        (false, false) => FontFamily::Proportional,
+    };
 
     for span in spans {
         let (content, fmt) = match span {
             InlineSpan::Text(s) => (
                 s,
                 TextFormat {
-                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    font_id: FontId::new(base_size, base_family.clone()),
                     color: palette.text_primary,
-                    italics: italic_base,
                     ..Default::default()
                 },
             ),
             InlineSpan::Bold(s) => (
                 s,
                 TextFormat {
-                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    font_id: FontId::new(
+                        base_size,
+                        if italic_base {
+                            font_family_bold_italic()
+                        } else {
+                            font_family_bold()
+                        },
+                    ),
                     color: palette.text_primary,
-                    italics: italic_base,
-                    extra_letter_spacing: 0.3,
                     ..Default::default()
                 },
             ),
             InlineSpan::Italic(s) => (
                 s,
                 TextFormat {
-                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    font_id: FontId::new(
+                        base_size,
+                        if bold_base {
+                            font_family_bold_italic()
+                        } else {
+                            font_family_italic()
+                        },
+                    ),
                     color: palette.text_primary,
-                    italics: true,
                     ..Default::default()
                 },
             ),
             InlineSpan::BoldItalic(s) => (
                 s,
                 TextFormat {
-                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    font_id: FontId::new(base_size, font_family_bold_italic()),
                     color: palette.text_primary,
-                    italics: true,
-                    extra_letter_spacing: 0.3,
                     ..Default::default()
                 },
             ),
             InlineSpan::Code(s) => (
                 s,
                 TextFormat {
-                    font_id: FontId::new((base_size - 1.5).max(12.0), FontFamily::Monospace),
+                    font_id: FontId::new((base_size - 1.5).max(12.5), FontFamily::Monospace),
                     color: palette.accent,
                     background: palette.bg_inline_code,
                     ..Default::default()
@@ -96,20 +114,18 @@ fn build_inline_display_job(
             InlineSpan::Strikethrough(s) => (
                 s,
                 TextFormat {
-                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    font_id: FontId::new(base_size, base_family.clone()),
                     color: palette.text_muted,
                     strikethrough: Stroke::new(1.2, palette.text_muted),
-                    italics: italic_base,
                     ..Default::default()
                 },
             ),
             InlineSpan::Link { label, .. } => (
                 label,
                 TextFormat {
-                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    font_id: FontId::new(base_size, base_family.clone()),
                     color: palette.accent,
                     underline: Stroke::new(1.0, palette.accent),
-                    italics: italic_base,
                     ..Default::default()
                 },
             ),
@@ -141,6 +157,7 @@ fn build_inline_display_job(
 fn build_inline_edit_job(
     text: &str,
     base_size: f32,
+    bold_base: bool,
     italic_base: bool,
     palette: &ThemePalette,
     wrap_width: f32,
@@ -152,15 +169,20 @@ fn build_inline_edit_job(
         },
         ..Default::default()
     };
+    let base_family = match (bold_base, italic_base) {
+        (true, true) => font_family_bold_italic(),
+        (true, false) => font_family_bold(),
+        (false, true) => font_family_italic(),
+        (false, false) => FontFamily::Proportional,
+    };
 
     let segments = tokenize_inline_segments(text);
     for seg in segments {
         let slice = &text[seg.range.clone()];
         let fmt = match seg.style {
             SegmentStyle::Plain => TextFormat {
-                font_id: FontId::new(base_size, FontFamily::Proportional),
+                font_id: FontId::new(base_size, base_family.clone()),
                 color: palette.text_primary,
-                italics: italic_base,
                 ..Default::default()
             },
             SegmentStyle::Delimiter => TextFormat {
@@ -169,40 +191,48 @@ fn build_inline_edit_job(
                 ..Default::default()
             },
             SegmentStyle::Bold => TextFormat {
-                font_id: FontId::new(base_size, FontFamily::Proportional),
+                font_id: FontId::new(
+                    base_size,
+                    if italic_base {
+                        font_family_bold_italic()
+                    } else {
+                        font_family_bold()
+                    },
+                ),
                 color: palette.text_primary,
-                extra_letter_spacing: 0.35,
-                italics: italic_base,
                 ..Default::default()
             },
             SegmentStyle::Italic => TextFormat {
-                font_id: FontId::new(base_size, FontFamily::Proportional),
+                font_id: FontId::new(
+                    base_size,
+                    if bold_base {
+                        font_family_bold_italic()
+                    } else {
+                        font_family_italic()
+                    },
+                ),
                 color: palette.text_primary,
-                italics: true,
                 ..Default::default()
             },
             SegmentStyle::BoldItalic => TextFormat {
-                font_id: FontId::new(base_size, FontFamily::Proportional),
+                font_id: FontId::new(base_size, font_family_bold_italic()),
                 color: palette.text_primary,
-                italics: true,
-                extra_letter_spacing: 0.35,
                 ..Default::default()
             },
             SegmentStyle::Code => TextFormat {
-                font_id: FontId::new((base_size - 1.5).max(12.0), FontFamily::Monospace),
+                font_id: FontId::new((base_size - 1.5).max(12.5), FontFamily::Monospace),
                 color: palette.accent,
                 background: palette.bg_inline_code,
                 ..Default::default()
             },
             SegmentStyle::Strikethrough => TextFormat {
-                font_id: FontId::new(base_size, FontFamily::Proportional),
+                font_id: FontId::new(base_size, base_family.clone()),
                 color: palette.text_muted,
                 strikethrough: Stroke::new(1.2, palette.text_muted),
-                italics: italic_base,
                 ..Default::default()
             },
             SegmentStyle::LinkLabel => TextFormat {
-                font_id: FontId::new(base_size, FontFamily::Proportional),
+                font_id: FontId::new(base_size, base_family.clone()),
                 color: palette.accent,
                 underline: Stroke::new(1.0, palette.accent),
                 ..Default::default()
@@ -223,12 +253,14 @@ fn block_edit_id(tab_id: u64, block_index: usize) -> Id {
     Id::new(("wizzymark_block", tab_id, block_index))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_editable_text(
     ui: &mut egui::Ui,
     tab_id: u64,
     block_index: usize,
     text: &str,
     base_size: f32,
+    bold_base: bool,
     italic_base: bool,
     hint: &str,
     palette: &ThemePalette,
@@ -237,7 +269,14 @@ fn render_editable_text(
     let mut draft = text.to_string();
     let palette_copy = *palette;
     let mut layouter = move |ui: &egui::Ui, buf: &str, wrap_width: f32| {
-        let job = build_inline_edit_job(buf, base_size, italic_base, &palette_copy, wrap_width);
+        let job = build_inline_edit_job(
+            buf,
+            base_size,
+            bold_base,
+            italic_base,
+            &palette_copy,
+            wrap_width,
+        );
         ui.fonts(|f| f.layout_job(job))
     };
 
@@ -298,7 +337,7 @@ pub fn render_wysiwyg_document(
         let block_resp = block_frame.show(ui, |ui| match block {
             Block::Heading { level, text } => {
                 let size = heading_font_size(*level);
-                ui.add_space(if *level <= 2 { 10.0 } else { 6.0 });
+                ui.add_space(heading_top_space(*level));
                 if is_active {
                     let (draft, edit_out) = render_editable_text(
                         ui,
@@ -306,6 +345,7 @@ pub fn render_wysiwyg_document(
                         idx,
                         text,
                         size,
+                        true,
                         false,
                         &strings.placeholder_heading,
                         palette,
@@ -325,7 +365,8 @@ pub fn render_wysiwyg_document(
                         &mut out,
                     );
                 } else {
-                    let job = build_inline_display_job(text, size, false, palette, search_query);
+                    let job =
+                        build_inline_display_job(text, size, true, false, palette, search_query);
                     let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
                     if resp.clicked() {
                         out.next_active_block = Some(idx);
@@ -336,12 +377,14 @@ pub fn render_wysiwyg_document(
                     let rect = ui.available_rect_before_wrap();
                     ui.painter().line_segment(
                         [
-                            egui::pos2(rect.left(), rect.top() + 2.0),
-                            egui::pos2(rect.right(), rect.top() + 2.0),
+                            egui::pos2(rect.left(), rect.top() + 3.0),
+                            egui::pos2(rect.right(), rect.top() + 3.0),
                         ],
                         Stroke::new(1.0, palette.border),
                     );
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
+                } else {
+                    ui.add_space(2.0);
                 }
             }
             Block::Paragraph { text } => {
@@ -356,7 +399,8 @@ pub fn render_wysiwyg_document(
                         tab_id,
                         idx,
                         text,
-                        15.0,
+                        15.5,
+                        false,
                         false,
                         hint,
                         palette,
@@ -376,7 +420,8 @@ pub fn render_wysiwyg_document(
                         &mut out,
                     );
                 } else {
-                    let job = build_inline_display_job(text, 15.0, false, palette, search_query);
+                    let job =
+                        build_inline_display_job(text, 15.5, false, false, palette, search_query);
                     let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
                     if resp.clicked() {
                         out.next_active_block = Some(idx);
@@ -394,7 +439,8 @@ pub fn render_wysiwyg_document(
                             tab_id,
                             idx,
                             text,
-                            15.0,
+                            15.5,
+                            false,
                             false,
                             "",
                             palette,
@@ -414,7 +460,14 @@ pub fn render_wysiwyg_document(
                             &mut out,
                         );
                     } else {
-                        let job = build_inline_display_job(text, 15.0, false, palette, search_query);
+                        let job = build_inline_display_job(
+                            text,
+                            15.5,
+                            false,
+                            false,
+                            palette,
+                            search_query,
+                        );
                         let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
                         if resp.clicked() {
                             out.next_active_block = Some(idx);
@@ -432,7 +485,7 @@ pub fn render_wysiwyg_document(
                     ui.add_space((*indent as f32) * 18.0 + 4.0);
                     ui.label(
                         RichText::new(format!("{number}."))
-                            .size(14.5)
+                            .size(15.0)
                             .color(palette.text_muted),
                     );
                     if is_active {
@@ -441,7 +494,8 @@ pub fn render_wysiwyg_document(
                             tab_id,
                             idx,
                             text,
-                            15.0,
+                            15.5,
+                            false,
                             false,
                             "",
                             palette,
@@ -461,7 +515,14 @@ pub fn render_wysiwyg_document(
                             &mut out,
                         );
                     } else {
-                        let job = build_inline_display_job(text, 15.0, false, palette, search_query);
+                        let job = build_inline_display_job(
+                            text,
+                            15.5,
+                            false,
+                            false,
+                            palette,
+                            search_query,
+                        );
                         let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
                         if resp.clicked() {
                             out.next_active_block = Some(idx);
@@ -488,7 +549,8 @@ pub fn render_wysiwyg_document(
                             tab_id,
                             idx,
                             text,
-                            15.0,
+                            15.5,
+                            false,
                             false,
                             "",
                             palette,
@@ -508,7 +570,14 @@ pub fn render_wysiwyg_document(
                             &mut out,
                         );
                     } else {
-                        let job = build_inline_display_job(text, 15.0, false, palette, search_query);
+                        let job = build_inline_display_job(
+                            text,
+                            15.5,
+                            false,
+                            false,
+                            palette,
+                            search_query,
+                        );
                         let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
                         if resp.clicked() {
                             out.next_active_block = Some(idx);
@@ -532,7 +601,8 @@ pub fn render_wysiwyg_document(
                                 tab_id,
                                 idx,
                                 text,
-                                15.0,
+                                15.5,
+                                false,
                                 true,
                                 &strings.placeholder_quote,
                                 palette,
@@ -552,8 +622,14 @@ pub fn render_wysiwyg_document(
                                 &mut out,
                             );
                         } else {
-                            let job =
-                                build_inline_display_job(text, 15.0, true, palette, search_query);
+                            let job = build_inline_display_job(
+                                text,
+                                15.5,
+                                false,
+                                true,
+                                palette,
+                                search_query,
+                            );
                             let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
                             if resp.clicked() {
                                 out.next_active_block = Some(idx);
