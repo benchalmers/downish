@@ -42,6 +42,7 @@ pub struct WizzymarkApp {
     last_selection: Option<(usize, usize)>,
     selected_blocks: Option<(usize, usize)>,
     drag_anchor_block: Option<usize>,
+    drag_anchor_char: Option<usize>,
     find_open: bool,
     find_focus_pending: bool,
     find_scroll_pending: bool,
@@ -103,6 +104,7 @@ impl WizzymarkApp {
             last_selection: None,
             selected_blocks: None,
             drag_anchor_block: None,
+            drag_anchor_char: None,
             find_open: false,
             find_focus_pending: false,
             find_scroll_pending: false,
@@ -647,6 +649,7 @@ impl eframe::App for WizzymarkApp {
                                         tab.active_block,
                                         self.selected_blocks,
                                         self.drag_anchor_block,
+                                        self.drag_anchor_char,
                                         focus_req,
                                         &palette,
                                         &self.strings,
@@ -665,6 +668,9 @@ impl eframe::App for WizzymarkApp {
                                     }
                                     if let Some(da) = wysiwyg_out.drag_anchor_change {
                                         self.drag_anchor_block = da;
+                                    }
+                                    if let Some(dc) = wysiwyg_out.drag_anchor_char_change {
+                                        self.drag_anchor_char = dc;
                                     }
                                     if let Some(next_doc) = wysiwyg_out.updated_doc {
                                         self.workspace = self

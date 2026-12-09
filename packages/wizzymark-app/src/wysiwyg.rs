@@ -28,6 +28,7 @@ pub struct WysiwygOutput {
     pub selection_range: Option<(usize, usize)>,
     pub selected_blocks_change: Option<Option<(usize, usize)>>,
     pub drag_anchor_change: Option<Option<usize>>,
+    pub drag_anchor_char_change: Option<Option<usize>>,
 }
 
 impl WysiwygOutput {
@@ -40,6 +41,7 @@ impl WysiwygOutput {
             selection_range: None,
             selected_blocks_change: None,
             drag_anchor_change: None,
+            drag_anchor_char_change: None,
         }
     }
 }
@@ -273,6 +275,7 @@ fn render_editable_text(
     hint: &str,
     palette: &ThemePalette,
     focus_request: Option<Option<(usize, usize)>>,
+    live_drag_anchor_char: Option<usize>,
 ) -> (String, egui::text_edit::TextEditOutput) {
     let mut draft = text.to_string();
     let palette_copy = *palette;
@@ -296,11 +299,27 @@ fn render_editable_text(
         .hint_text(RichText::new(hint).color(palette.text_muted).size(base_size))
         .layouter(&mut layouter);
 
-    let output = edit.show(ui);
-    if let Some(target_range) = focus_request {
+    let mut output = edit.show(ui);
+    let max_c = draft.chars().count();
+
+    if let Some(anchor_c) = live_drag_anchor_char {
+        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+            let local = pos - output.galley_pos;
+            let current_c = output.galley.cursor_from_pos(local).ccursor.index.min(max_c);
+            let anchor_clamped = anchor_c.min(max_c);
+            let range = CCursorRange::two(CCursor::new(anchor_clamped), CCursor::new(current_c));
+            output.response.request_focus();
+            let mut state = output.state.clone();
+            state.cursor.set_char_range(Some(range));
+            state.store(ui.ctx(), output.response.id);
+            output.cursor_range = Some(egui::text::CursorRange {
+                primary: output.galley.from_ccursor(CCursor::new(current_c)),
+                secondary: output.galley.from_ccursor(CCursor::new(anchor_clamped)),
+            });
+        }
+    } else if let Some(target_range) = focus_request {
         output.response.request_focus();
         if let Some((start_c, end_c)) = target_range {
-            let max_c = draft.chars().count();
             let s = start_c.min(max_c);
             let e = end_c.min(max_c);
             let mut state = output.state.clone();
@@ -366,11 +385,14 @@ fn render_unfocused_rich_label(
             .map(|pos| {
                 let local = pos - resp.rect.min;
                 let display_idx = galley.cursor_from_pos(local).ccursor.index;
-                let raw_idx = display_char_idx_to_raw_char_idx(text, display_idx);
-                (raw_idx, raw_idx)
+                display_char_idx_to_raw_char_idx(text, display_idx)
             });
         out.next_active_block = Some(idx);
-        out.request_focus_block = Some((idx, target_char));
+        out.request_focus_block = Some((idx, target_char.map(|c| (c, c))));
+        if just_pressed {
+            out.drag_anchor_change = Some(Some(idx));
+            out.drag_anchor_char_change = Some(target_char);
+        }
     }
 }
 
@@ -382,6 +404,7 @@ pub fn render_wysiwyg_document(
     active_block: usize,
     selected_blocks: Option<(usize, usize)>,
     drag_anchor_block: Option<usize>,
+    drag_anchor_char: Option<usize>,
     pending_focus: Option<(usize, Option<(usize, usize)>)>,
     palette: &ThemePalette,
     strings: &Strings,
@@ -405,8 +428,9 @@ pub fn render_wysiwyg_document(
             i.pointer.primary_down(),
         )
     });
-    if !primary_down && drag_anchor_block.is_some() {
+    if !primary_down && (drag_anchor_block.is_some() || drag_anchor_char.is_some()) {
         out.drag_anchor_change = Some(None);
+        out.drag_anchor_char_change = Some(None);
     }
     if ui.input(|i| i.key_pressed(Key::Escape)) && selected_blocks.is_some() {
         out.selected_blocks_change = Some(None);
@@ -421,6 +445,14 @@ pub fn render_wysiwyg_document(
         let focus_request = match pending_focus {
             Some((target_idx, cursor_opt)) if target_idx == idx => Some(cursor_opt),
             _ => None,
+        };
+        let live_drag_char = if primary_down
+            && drag_anchor_block == Some(idx)
+            && selected_blocks.is_none()
+        {
+            drag_anchor_char
+        } else {
+            None
         };
         let is_search_target = highlighted_block == Some(idx);
         let is_multi_selected = selected_blocks
@@ -469,6 +501,7 @@ pub fn render_wysiwyg_document(
                         &strings.placeholder_heading,
                         palette,
                         focus_request,
+                        live_drag_char,
                     );
                     handle_block_edit_events(
                         doc,
@@ -529,6 +562,7 @@ pub fn render_wysiwyg_document(
                         hint,
                         palette,
                         focus_request,
+                        live_drag_char,
                     );
                     handle_block_edit_events(
                         doc,
@@ -574,6 +608,7 @@ pub fn render_wysiwyg_document(
                             "",
                             palette,
                             focus_request,
+                            live_drag_char,
                         );
                         handle_block_edit_events(
                             doc,
@@ -628,6 +663,7 @@ pub fn render_wysiwyg_document(
                             "",
                             palette,
                             focus_request,
+                            live_drag_char,
                         );
                         handle_block_edit_events(
                             doc,
@@ -682,6 +718,7 @@ pub fn render_wysiwyg_document(
                             "",
                             palette,
                             focus_request,
+                            live_drag_char,
                         );
                         handle_block_edit_events(
                             doc,
@@ -733,6 +770,7 @@ pub fn render_wysiwyg_document(
                                 &strings.placeholder_quote,
                                 palette,
                                 focus_request,
+                                live_drag_char,
                             );
                             handle_block_edit_events(
                                 doc,
