@@ -3,6 +3,12 @@ use serde::Deserialize;
 const DEFAULT_EN_JSON: &str = include_str!("../locales/en.json");
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct ShortcutEntry {
+    pub keys: String,
+    pub desc: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct Strings {
     pub app_title: String,
     pub untitled_tab: String,
@@ -78,9 +84,10 @@ pub struct Strings {
     pub help_section_files: String,
     pub help_section_editing: String,
     pub help_section_prefixes: String,
-    pub help_files_body: String,
-    pub help_editing_body: String,
-    pub help_prefixes_body: String,
+    pub help_esc_hint: String,
+    pub help_files_items: Vec<ShortcutEntry>,
+    pub help_editing_items: Vec<ShortcutEntry>,
+    pub help_prefixes_items: Vec<ShortcutEntry>,
     pub file_filter_markdown: String,
     pub file_filter_all: String,
     pub welcome_title: String,

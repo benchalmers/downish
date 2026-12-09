@@ -1,13 +1,13 @@
 use eframe::egui::{
-    self, Align, Button, CornerRadius, Frame, Key, Layout, Margin, RichText, ScrollArea, Stroke,
-    TextEdit, Vec2, scroll_area::ScrollBarVisibility,
+    self, Align, Button, CornerRadius, FontFamily, FontId, Frame, Key, Layout, Margin, RichText,
+    ScrollArea, Stroke, TextEdit, Vec2, scroll_area::ScrollBarVisibility,
 };
 use downish_core::editor::BlockKind;
 use downish_core::markdown::{Block, DocumentStats};
-use downish_core::strings::Strings;
+use downish_core::strings::{ShortcutEntry, Strings};
 use downish_core::tabs::{EditorMode, TabWorkspace};
 
-use crate::theme::{ThemeMode, ThemePalette};
+use crate::theme::{ThemeMode, ThemePalette, font_family_bold};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChromeAction {
@@ -590,6 +590,46 @@ pub fn render_status_bar(
     action
 }
 
+fn render_shortcut_section(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    title: &str,
+    items: &[ShortcutEntry],
+    palette: &ThemePalette,
+) {
+    ui.label(
+        RichText::new(title)
+            .font(FontId::new(13.0, font_family_bold()))
+            .color(palette.accent),
+    );
+    ui.add_space(4.0);
+    egui::Grid::new(id_salt)
+        .num_columns(2)
+        .spacing(Vec2::new(12.0, 6.0))
+        .show(ui, |ui| {
+            for item in items {
+                Frame::NONE
+                    .fill(palette.bg_code)
+                    .stroke(Stroke::new(1.0, palette.border))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::symmetric(7, 2))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(&item.keys)
+                                .font(FontId::new(11.5, FontFamily::Monospace))
+                                .color(palette.text_primary),
+                        );
+                    });
+                ui.label(
+                    RichText::new(&item.desc)
+                        .size(12.5)
+                        .color(palette.text_muted),
+                );
+                ui.end_row();
+            }
+        });
+}
+
 pub fn render_shortcuts_modal(
     ctx: &egui::Context,
     palette: &ThemePalette,
@@ -600,46 +640,68 @@ pub fn render_shortcuts_modal(
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .default_width(480.0)
+        .min_width(620.0)
+        .frame(
+            Frame::window(&ctx.style())
+                .fill(palette.bg_canvas)
+                .stroke(Stroke::new(1.0, palette.border))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(18)),
+        )
         .show(ctx, |ui| {
             ui.add_space(4.0);
-            ui.label(
-                RichText::new(&strings.help_section_files)
-                    .size(13.5)
-                    .color(palette.accent),
-            );
-            ui.label(
-                RichText::new(&strings.help_files_body)
-                    .size(12.5)
-                    .color(palette.text_primary),
-            );
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new(&strings.help_section_editing)
-                    .size(13.5)
-                    .color(palette.accent),
-            );
-            ui.label(
-                RichText::new(&strings.help_editing_body)
-                    .size(12.5)
-                    .color(palette.text_primary),
-            );
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new(&strings.help_section_prefixes)
-                    .size(13.5)
-                    .color(palette.accent),
-            );
-            ui.label(
-                RichText::new(&strings.help_prefixes_body)
-                    .size(12.5)
-                    .color(palette.text_primary),
-            );
-            ui.add_space(12.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(&strings.help_close).clicked() {
-                    should_close = true;
-                }
+            ui.columns(2, |cols| {
+                render_shortcut_section(
+                    &mut cols[0],
+                    "shortcuts_files",
+                    &strings.help_section_files,
+                    &strings.help_files_items,
+                    palette,
+                );
+                cols[0].add_space(16.0);
+                render_shortcut_section(
+                    &mut cols[0],
+                    "shortcuts_prefixes",
+                    &strings.help_section_prefixes,
+                    &strings.help_prefixes_items,
+                    palette,
+                );
+
+                render_shortcut_section(
+                    &mut cols[1],
+                    "shortcuts_editing",
+                    &strings.help_section_editing,
+                    &strings.help_editing_items,
+                    palette,
+                );
+            });
+
+            ui.add_space(14.0);
+            ui.separator();
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(&strings.help_esc_hint)
+                        .size(11.5)
+                        .color(palette.text_muted),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(
+                            Button::new(
+                                RichText::new(&strings.help_close)
+                                    .size(12.0)
+                                    .color(palette.accent),
+                            )
+                            .fill(palette.accent.linear_multiply(0.14))
+                            .corner_radius(CornerRadius::same(5))
+                            .min_size(Vec2::new(64.0, 24.0)),
+                        )
+                        .clicked()
+                    {
+                        should_close = true;
+                    }
+                });
             });
         });
     should_close
