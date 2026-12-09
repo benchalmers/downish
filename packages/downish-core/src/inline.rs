@@ -31,25 +31,158 @@ pub struct StyledSegment {
     pub span_range: Range<usize>,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct InlineFlags {
+    bold: bool,
+    italic: bool,
+    strikethrough: bool,
+}
+
+impl InlineFlags {
+    fn to_segment_style(self) -> SegmentStyle {
+        if self.strikethrough {
+            return SegmentStyle::Strikethrough;
+        }
+        match (self.bold, self.italic) {
+            (true, true) => SegmentStyle::BoldItalic,
+            (true, false) => SegmentStyle::Bold,
+            (false, true) => SegmentStyle::Italic,
+            (false, false) => SegmentStyle::Plain,
+        }
+    }
+
+    fn to_inline_span(self, text: String) -> InlineSpan {
+        if self.strikethrough {
+            return InlineSpan::Strikethrough(text);
+        }
+        match (self.bold, self.italic) {
+            (true, true) => InlineSpan::BoldItalic(text),
+            (true, false) => InlineSpan::Bold(text),
+            (false, true) => InlineSpan::Italic(text),
+            (false, false) => InlineSpan::Text(text),
+        }
+    }
+}
+
 struct InlineMatch {
     span_end: usize,
     segments: Vec<StyledSegment>,
-    span: InlineSpan,
+    spans: Vec<InlineSpan>,
 }
 
-fn match_delimited(
+fn find_closing_stars(input: &str, content_start: usize, delim_len: usize) -> Option<usize> {
+    let bytes = input.as_bytes();
+    let mut i = content_start;
+    while i < bytes.len() {
+        if bytes[i] != b'*' {
+            i += 1;
+            continue;
+        }
+        let run_start = i;
+        while i < bytes.len() && bytes[i] == b'*' {
+            i += 1;
+        }
+        let run_len = i - run_start;
+        if run_start == content_start {
+            continue;
+        }
+        match delim_len {
+            1 => {
+                if run_len == 1 {
+                    return Some(run_start);
+                }
+                if run_len >= 3 {
+                    return Some(i - 1);
+                }
+            }
+            2 => {
+                if run_len >= 2 {
+                    return Some(i - 2);
+                }
+            }
+            3 => {
+                if run_len >= 3 {
+                    return Some(run_start);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn match_star_delimited(
     input: &str,
     pos: usize,
+    delim_len: usize,
+    flags: InlineFlags,
+) -> Option<InlineMatch> {
+    let bytes = input.as_bytes();
+    let mut run = 0;
+    while pos + run < bytes.len() && bytes[pos + run] == b'*' {
+        run += 1;
+    }
+    if run != delim_len {
+        return None;
+    }
+    if (delim_len == 2 && flags.bold)
+        || (delim_len == 1 && flags.italic)
+        || (delim_len == 3 && flags.bold && flags.italic)
+    {
+        return None;
+    }
+
+    let content_start = pos + delim_len;
+    let content_end = find_closing_stars(input, content_start, delim_len)?;
+    if content_end == content_start {
+        return None;
+    }
+    let span_end = content_end + delim_len;
+    let span_range = pos..span_end;
+
+    let inner_flags = InlineFlags {
+        bold: flags.bold || delim_len >= 2,
+        italic: flags.italic || delim_len == 1 || delim_len == 3,
+        strikethrough: flags.strikethrough,
+    };
+
+    let (inner_spans, inner_segments) =
+        scan_inline_with_flags(input, content_start, content_end, inner_flags);
+
+    let mut segments = Vec::with_capacity(inner_segments.len() + 2);
+    segments.push(StyledSegment {
+        range: pos..content_start,
+        style: SegmentStyle::Delimiter,
+        span_range: span_range.clone(),
+    });
+    segments.extend(inner_segments);
+    segments.push(StyledSegment {
+        range: content_end..span_end,
+        style: SegmentStyle::Delimiter,
+        span_range,
+    });
+
+    Some(InlineMatch {
+        span_end,
+        segments,
+        spans: inner_spans,
+    })
+}
+
+fn match_literal_delimited(
+    input: &str,
+    pos: usize,
+    end_limit: usize,
     delim: &str,
     style: SegmentStyle,
     build_span: fn(String) -> InlineSpan,
 ) -> Option<InlineMatch> {
-    let rest = &input[pos..];
+    let rest = &input[pos..end_limit];
     if !rest.starts_with(delim) {
         return None;
     }
     let content_start = pos + delim.len();
-    let rel_close = input[content_start..].find(delim)?;
+    let rel_close = input[content_start..end_limit].find(delim)?;
     if rel_close == 0 {
         return None;
     }
@@ -77,23 +210,23 @@ fn match_delimited(
                 span_range,
             },
         ],
-        span: build_span(content),
+        spans: vec![build_span(content)],
     })
 }
 
-fn match_link(input: &str, pos: usize) -> Option<InlineMatch> {
-    let rest = &input[pos..];
+fn match_link(input: &str, pos: usize, end_limit: usize) -> Option<InlineMatch> {
+    let rest = &input[pos..end_limit];
     if !rest.starts_with('[') {
         return None;
     }
     let label_start = pos + 1;
-    let rel_label_end = input[label_start..].find("](")?;
+    let rel_label_end = input[label_start..end_limit].find("](")?;
     if rel_label_end == 0 {
         return None;
     }
     let label_end = label_start + rel_label_end;
     let url_start = label_end + 2;
-    let rel_url_end = input[url_start..].find(')')?;
+    let rel_url_end = input[url_start..end_limit].find(')')?;
     let url_end = url_start + rel_url_end;
     let span_end = url_end + 1;
     let span_range = pos..span_end;
@@ -127,58 +260,87 @@ fn match_link(input: &str, pos: usize) -> Option<InlineMatch> {
                 span_range,
             },
         ],
-        span: InlineSpan::Link {
+        spans: vec![InlineSpan::Link {
             label: input[label_start..label_end].to_string(),
             url: input[url_start..url_end].to_string(),
-        },
+        }],
     })
 }
 
-fn try_match_at(input: &str, pos: usize) -> Option<InlineMatch> {
-    match_delimited(input, pos, "`", SegmentStyle::Code, InlineSpan::Code)
-        .or_else(|| match_delimited(input, pos, "***", SegmentStyle::BoldItalic, InlineSpan::BoldItalic))
-        .or_else(|| match_delimited(input, pos, "**", SegmentStyle::Bold, InlineSpan::Bold))
-        .or_else(|| match_delimited(input, pos, "~~", SegmentStyle::Strikethrough, InlineSpan::Strikethrough))
-        .or_else(|| match_delimited(input, pos, "*", SegmentStyle::Italic, InlineSpan::Italic))
-        .or_else(|| match_link(input, pos))
+fn try_match_at(
+    input: &str,
+    pos: usize,
+    end_limit: usize,
+    flags: InlineFlags,
+) -> Option<InlineMatch> {
+    match_literal_delimited(input, pos, end_limit, "`", SegmentStyle::Code, InlineSpan::Code)
+        .or_else(|| {
+            match_star_delimited(&input[..end_limit], pos, 3, flags)
+        })
+        .or_else(|| {
+            match_star_delimited(&input[..end_limit], pos, 2, flags)
+        })
+        .or_else(|| {
+            match_literal_delimited(
+                input,
+                pos,
+                end_limit,
+                "~~",
+                SegmentStyle::Strikethrough,
+                InlineSpan::Strikethrough,
+            )
+        })
+        .or_else(|| {
+            match_star_delimited(&input[..end_limit], pos, 1, flags)
+        })
+        .or_else(|| match_link(input, pos, end_limit))
 }
 
-fn scan_inline(input: &str) -> (Vec<InlineSpan>, Vec<StyledSegment>) {
+fn scan_inline_with_flags(
+    input: &str,
+    start: usize,
+    end: usize,
+    flags: InlineFlags,
+) -> (Vec<InlineSpan>, Vec<StyledSegment>) {
     let mut spans = Vec::new();
     let mut segments = Vec::new();
-    let mut plain_start = 0;
-    let mut pos = 0;
+    let mut plain_start = start;
+    let mut pos = start;
 
-    while pos < input.len() {
-        if let Some(found) = try_match_at(input, pos) {
+    while pos < end {
+        if let Some(found) = try_match_at(input, pos, end, flags) {
             if plain_start < pos {
-                spans.push(InlineSpan::Text(input[plain_start..pos].to_string()));
+                spans.push(flags.to_inline_span(input[plain_start..pos].to_string()));
                 segments.push(StyledSegment {
                     range: plain_start..pos,
-                    style: SegmentStyle::Plain,
+                    style: flags.to_segment_style(),
                     span_range: plain_start..pos,
                 });
             }
-            spans.push(found.span);
+            spans.extend(found.spans);
             segments.extend(found.segments);
             pos = found.span_end;
             plain_start = pos;
             continue;
         }
-        let ch_len = input[pos..].chars().next().map_or(1, char::len_utf8);
+        let ch_len = input[pos..end].chars().next().map_or(1, char::len_utf8);
         pos += ch_len;
     }
 
-    if plain_start < input.len() {
-        spans.push(InlineSpan::Text(input[plain_start..].to_string()));
+    if plain_start < end {
+        spans.push(flags.to_inline_span(input[plain_start..end].to_string()));
         segments.push(StyledSegment {
-            range: plain_start..input.len(),
-            style: SegmentStyle::Plain,
-            span_range: plain_start..input.len(),
+            range: plain_start..end,
+            style: flags.to_segment_style(),
+            span_range: plain_start..end,
         });
     }
 
     (spans, segments)
+}
+
+fn scan_inline(input: &str) -> (Vec<InlineSpan>, Vec<StyledSegment>) {
+    scan_inline_with_flags(input, 0, input.len(), InlineFlags::default())
 }
 
 pub fn parse_inline(input: &str) -> Vec<InlineSpan> {

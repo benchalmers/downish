@@ -910,3 +910,55 @@ fn document_stats_tracks_task_progress_and_reading_time() {
     assert_eq!(stats.tasks_total, 3);
     assert_eq!(stats.reading_minutes, 2);
 }
+
+#[test]
+fn parse_and_tokenize_nested_bold_and_italic_combinations() {
+    // Italic inside bold
+    let spans = parse_inline("**bold *both* end**");
+    assert_eq!(
+        spans,
+        vec![
+            InlineSpan::Bold("bold ".into()),
+            InlineSpan::BoldItalic("both".into()),
+            InlineSpan::Bold(" end".into()),
+        ]
+    );
+
+    // Bold inside italic
+    let spans = parse_inline("*italic **both** end*");
+    assert_eq!(
+        spans,
+        vec![
+            InlineSpan::Italic("italic ".into()),
+            InlineSpan::BoldItalic("both".into()),
+            InlineSpan::Italic(" end".into()),
+        ]
+    );
+
+    // Trailing shared closing stars: **bold *both***
+    let spans = parse_inline("**bold *both***");
+    assert_eq!(
+        spans,
+        vec![
+            InlineSpan::Bold("bold ".into()),
+            InlineSpan::BoldItalic("both".into()),
+        ]
+    );
+
+    // Trailing shared closing stars: *italic **both***
+    let spans = parse_inline("*italic **both***");
+    assert_eq!(
+        spans,
+        vec![
+            InlineSpan::Italic("italic ".into()),
+            InlineSpan::BoldItalic("both".into()),
+        ]
+    );
+
+    // Segments must reconstruct exact input with no gaps and include BoldItalic
+    let input = "**bold *both* end**";
+    let segs = tokenize_inline_segments(input);
+    let rebuilt: String = segs.iter().map(|s| &input[s.range.clone()]).collect();
+    assert_eq!(rebuilt, input);
+    assert!(segs.iter().any(|s| s.style == SegmentStyle::BoldItalic));
+}
