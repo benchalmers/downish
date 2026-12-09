@@ -5,6 +5,9 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Key, Margin, ScrollArea, TopBottomPanel};
 use wizzymark_core::editor::{BlockKind, convert_block_type, update_block_text};
 use wizzymark_core::inline::{insert_markdown_link, toggle_inline_wrap};
+use wizzymark_core::recovery::{
+    capture_recovery, deserialize_recovery, restore_workspace, serialize_recovery,
+};
 use wizzymark_core::search::{SearchMatch, find_matches, next_match_index, prev_match_index};
 use wizzymark_core::strings::Strings;
 use wizzymark_core::tabs::{EditorMode, TabWorkspace};
@@ -41,6 +44,7 @@ pub struct WizzymarkApp {
     find_active: Option<usize>,
     pending_close: Option<PendingClose>,
     allow_window_close: bool,
+    recovery_dirty_since: Option<Instant>,
     error_banner: Option<String>,
 }
 
@@ -57,6 +61,15 @@ impl WizzymarkApp {
 
         let mut workspace = TabWorkspace::new();
         let mut error_banner = None;
+
+        if let Some(raw_recovery) = prefs::load_recovery_json() {
+            if let Ok(state) = deserialize_recovery(&raw_recovery) {
+                if !state.tabs.is_empty() {
+                    workspace = restore_workspace(&state);
+                    error_banner = Some(strings.recovery_restored_notice.clone());
+                }
+            }
+        }
 
         for path in initial_files {
             match fs::read_to_string(&path) {
@@ -90,7 +103,38 @@ impl WizzymarkApp {
             find_active: None,
             pending_close: None,
             allow_window_close: false,
+            recovery_dirty_since: None,
             error_banner,
+        }
+    }
+
+    fn mark_recovery_needed(&mut self) {
+        if self.workspace.first_dirty_tab().is_some() {
+            self.recovery_dirty_since = Some(Instant::now());
+        } else {
+            self.recovery_dirty_since = None;
+            prefs::clear_recovery_file();
+        }
+    }
+
+    fn flush_recovery_if_due(&mut self, ctx: &egui::Context) {
+        let Some(since) = self.recovery_dirty_since else {
+            return;
+        };
+        let debounce = Duration::from_secs(2);
+        let elapsed = since.elapsed();
+        if elapsed < debounce {
+            ctx.request_repaint_after(debounce - elapsed);
+            return;
+        }
+        self.recovery_dirty_since = None;
+        match capture_recovery(&self.workspace) {
+            Some(state) => {
+                if let Ok(json) = serialize_recovery(&state) {
+                    prefs::save_recovery_json(&json);
+                }
+            }
+            None => prefs::clear_recovery_file(),
         }
     }
 
@@ -152,6 +196,7 @@ impl WizzymarkApp {
                 self.workspace = self.workspace.mark_active_saved(Some(path));
                 self.saved_flash_until = Some(Instant::now() + Duration::from_millis(1500));
                 self.error_banner = None;
+                self.mark_recovery_needed();
                 true
             }
             Err(err) => {
@@ -204,6 +249,7 @@ impl WizzymarkApp {
         let (updated, new_s, new_e) = toggle_inline_wrap(&text, start, end, marker);
         let doc = update_block_text(&tab.document, idx, updated);
         self.workspace = self.workspace.update_active_document(doc, true);
+        self.mark_recovery_needed();
         self.last_selection = Some((new_s, new_e));
         self.pending_focus_block = Some(idx);
     }
@@ -222,6 +268,7 @@ impl WizzymarkApp {
         let (updated, new_s, new_e) = insert_markdown_link(&text, start, end, "https://");
         let doc = update_block_text(&tab.document, idx, updated);
         self.workspace = self.workspace.update_active_document(doc, true);
+        self.mark_recovery_needed();
         self.last_selection = Some((new_s, new_e));
         self.pending_focus_block = Some(idx);
     }
@@ -234,6 +281,7 @@ impl WizzymarkApp {
         let idx = tab.active_block;
         let doc = convert_block_type(&tab.document, idx, kind);
         self.workspace = self.workspace.update_active_document(doc, true);
+        self.mark_recovery_needed();
         self.pending_focus_block = Some(idx);
     }
 
@@ -357,14 +405,17 @@ impl WizzymarkApp {
             } else if ctrl && shift && i.key_pressed(Key::Z) {
                 if self.workspace.active_tab().mode == EditorMode::Wysiwyg {
                     self.workspace = self.workspace.redo_active();
+                    self.mark_recovery_needed();
                 }
             } else if ctrl && i.key_pressed(Key::Y) {
                 if self.workspace.active_tab().mode == EditorMode::Wysiwyg {
                     self.workspace = self.workspace.redo_active();
+                    self.mark_recovery_needed();
                 }
             } else if ctrl && i.key_pressed(Key::Z) {
                 if self.workspace.active_tab().mode == EditorMode::Wysiwyg {
                     self.workspace = self.workspace.undo_active();
+                    self.mark_recovery_needed();
                 }
             }
         });
@@ -395,9 +446,12 @@ impl eframe::App for WizzymarkApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.workspace = self.workspace.select_tab(dirty_idx);
                 self.pending_close = Some(PendingClose::Window(dirty_idx));
+            } else {
+                prefs::clear_recovery_file();
             }
         }
 
+        self.flush_recovery_if_due(ctx);
         self.handle_shortcuts(ctx);
         self.handle_dropped_files(ctx);
 
@@ -533,6 +587,7 @@ impl eframe::App for WizzymarkApp {
                                         self.workspace = self
                                             .workspace
                                             .update_active_document(next_doc, wysiwyg_out.record_history);
+                                        self.mark_recovery_needed();
                                         self.refresh_search();
                                     }
                                     if let Some(next_block) = wysiwyg_out.next_active_block {
@@ -547,6 +602,7 @@ impl eframe::App for WizzymarkApp {
                                         render_source_editor(ui, tab.id, &tab.source_text, &palette)
                                     {
                                         self.workspace = self.workspace.update_active_source(next_src);
+                                        self.mark_recovery_needed();
                                     }
                                 }
                             }
@@ -586,6 +642,7 @@ impl eframe::App for WizzymarkApp {
                                     self.workspace = self.workspace.select_tab(next_dirty);
                                     self.pending_close = Some(PendingClose::Window(next_dirty));
                                 } else {
+                                    prefs::clear_recovery_file();
                                     self.pending_close = None;
                                     self.allow_window_close = true;
                                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -603,6 +660,7 @@ impl eframe::App for WizzymarkApp {
                                 self.workspace = self.workspace.select_tab(next_dirty);
                                 self.pending_close = Some(PendingClose::Window(next_dirty));
                             } else {
+                                prefs::clear_recovery_file();
                                 self.pending_close = None;
                                 self.allow_window_close = true;
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);

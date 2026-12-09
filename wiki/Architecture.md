@@ -18,6 +18,7 @@ wizzymark/
     │   │   ├── inline.rs        # Inline span parser, styled segments, wrap/link transforms
     │   │   ├── editor.rs        # Immutable block editing ops & Typora-style prefix shortcuts
     │   │   ├── history.rs       # Immutable bounded Undo/Redo stack
+    │   │   ├── recovery.rs      # Crash-recovery snapshot serialization & restore
     │   │   ├── search.rs        # Case-insensitive document search with wrap-around
     │   │   └── tabs.rs          # Immutable multi-file TabWorkspace manager
     │   └── tests/core_tests.rs  # Comprehensive unit & integration test suite
@@ -25,9 +26,10 @@ wizzymark/
         └── src/
             ├── main.rs          # Windows GUI entry point (no console window in release)
             ├── app.rs           # Application controller, shortcuts, file I/O, drag-and-drop
+            ├── prefs.rs         # Windows Registry theme persistence & atomic recovery I/O
             ├── wysiwyg.rs       # Typora-style block WYSIWYG & syntax-colored Source editor
             ├── chrome.rs        # Tab bar, formatting bar, Find bar, status bar, dialogs
-            └── theme.rs         # Light & Dark palettes and typographic scale
+            └── theme.rs         # Light & Dark palettes, native Windows fonts, custom W icon
 ```
 
 ## Design Principles

@@ -58,6 +58,7 @@ pub struct Strings {
     pub error_open_failed: String,
     pub error_save_failed: String,
     pub error_dismiss_tooltip: String,
+    pub recovery_restored_notice: String,
     pub toggle_toolbar_tooltip: String,
     pub toolbar_label: String,
     pub link_open_tooltip: String,

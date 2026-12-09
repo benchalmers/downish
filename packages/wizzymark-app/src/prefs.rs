@@ -137,3 +137,34 @@ pub fn save_theme(mode: ThemeMode) {
         let _ = mode;
     }
 }
+
+fn recovery_file_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("APPDATA").map(std::path::PathBuf::from))?;
+    Some(base.join("Wizzymark").join("recovery.json"))
+}
+
+pub fn load_recovery_json() -> Option<String> {
+    let path = recovery_file_path()?;
+    std::fs::read_to_string(path).ok()
+}
+
+pub fn save_recovery_json(json: &str) {
+    let Some(path) = recovery_file_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, json).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+pub fn clear_recovery_file() {
+    if let Some(path) = recovery_file_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}

@@ -11,6 +11,9 @@ use wizzymark_core::inline::{
     tokenize_inline_segments,
 };
 use wizzymark_core::markdown::{Block, Document, parse_markdown, serialize_markdown};
+use wizzymark_core::recovery::{
+    capture_recovery, deserialize_recovery, restore_workspace, serialize_recovery,
+};
 use wizzymark_core::search::{find_matches, next_match_index, prev_match_index};
 use wizzymark_core::strings::Strings;
 use wizzymark_core::tabs::{EditorMode, TabWorkspace};
@@ -745,4 +748,32 @@ fn add_table_row_and_column_extend_table_immutably() {
             ],
         }
     );
+}
+
+#[test]
+fn recovery_captures_only_when_dirty_and_roundtrips_workspace() {
+    let clean_ws = TabWorkspace::new();
+    assert!(capture_recovery(&clean_ws).is_none());
+
+    let path_a = PathBuf::from("C:/notes/draft.md");
+    let ws = clean_ws
+        .open_document(path_a.clone(), "# Draft\n\nOriginal")
+        .new_tab()
+        .update_active_source("# Scratch\n\nUnsaved thought".into());
+    let ws = ws.select_tab(0);
+    let updated_doc = update_block_text(&ws.active_tab().document, 1, "Edited body".into());
+    let ws = ws.update_active_document(updated_doc, true).select_tab(1);
+
+    let snapshot = capture_recovery(&ws).expect("dirty workspace should capture recovery");
+    let json = serialize_recovery(&snapshot).expect("serialize recovery");
+    let decoded = deserialize_recovery(&json).expect("deserialize recovery");
+    let restored = restore_workspace(&decoded);
+
+    assert_eq!(restored.tabs.len(), 2);
+    assert_eq!(restored.active_index, 1);
+    assert_eq!(restored.tabs[0].path, Some(path_a));
+    assert!(restored.tabs[0].is_dirty());
+    assert_eq!(restored.tabs[0].source_text, "# Draft\n\nEdited body");
+    assert!(restored.tabs[1].is_dirty());
+    assert_eq!(restored.tabs[1].source_text, "# Scratch\n\nUnsaved thought");
 }

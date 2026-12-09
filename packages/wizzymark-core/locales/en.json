@@ -53,6 +53,7 @@
   "error_open_failed": "Couldn't open file ({error}). Check that the file exists and isn't locked.",
   "error_save_failed": "Couldn't save file ({error}). Check folder permissions or try Save As.",
   "error_dismiss_tooltip": "Dismiss Error",
+  "recovery_restored_notice": "Recovered unsaved session from previous run",
   "toggle_toolbar_tooltip": "Toggle Formatting Toolbar (Ctrl+Shift+T)",
   "toolbar_label": "Format",
   "link_open_tooltip": "Ctrl+Click to open {url}",
