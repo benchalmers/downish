@@ -36,7 +36,7 @@ pub struct WizzymarkApp {
     show_shortcuts_help: bool,
     scroll_active_tab_pending: bool,
     saved_flash_until: Option<Instant>,
-    pending_focus_block: Option<(usize, Option<usize>)>,
+    pending_focus_block: Option<(usize, Option<(usize, usize)>)>,
     last_selection: Option<(usize, usize)>,
     selected_blocks: Option<(usize, usize)>,
     drag_anchor_block: Option<usize>,
@@ -97,7 +97,7 @@ impl WizzymarkApp {
             show_shortcuts_help: false,
             scroll_active_tab_pending: false,
             saved_flash_until: None,
-            pending_focus_block: Some((0, Some(0))),
+            pending_focus_block: Some((0, Some((0, 0)))),
             last_selection: None,
             selected_blocks: None,
             drag_anchor_block: None,
@@ -160,7 +160,7 @@ impl WizzymarkApp {
         match fs::read_to_string(&path) {
             Ok(content) => {
                 self.workspace = self.workspace.open_document(path, &content);
-                self.pending_focus_block = Some((0, Some(0)));
+                self.pending_focus_block = Some((0, Some((0, 0))));
                 self.scroll_active_tab_pending = true;
                 self.selected_blocks = None;
                 self.error_banner = None;
@@ -262,11 +262,13 @@ impl WizzymarkApp {
         let text = block.plain_text();
         let (start, end) = self.last_selection.unwrap_or((0, text.len()));
         let (updated, new_s, new_e) = toggle_inline_wrap(&text, start, end, marker);
+        let s_char = updated[..new_s].chars().count();
+        let e_char = updated[..new_e].chars().count();
         let doc = update_block_text(&tab.document, idx, updated);
         self.workspace = self.workspace.update_active_document(doc, true);
         self.mark_recovery_needed();
         self.last_selection = Some((new_s, new_e));
-        self.pending_focus_block = Some((idx, None));
+        self.pending_focus_block = Some((idx, Some((s_char, e_char))));
     }
 
     fn apply_insert_link(&mut self) {
@@ -281,11 +283,13 @@ impl WizzymarkApp {
         let text = block.plain_text();
         let (start, end) = self.last_selection.unwrap_or((text.len(), text.len()));
         let (updated, new_s, new_e) = insert_markdown_link(&text, start, end, "https://");
+        let s_char = updated[..new_s].chars().count();
+        let e_char = updated[..new_e].chars().count();
         let doc = update_block_text(&tab.document, idx, updated);
         self.workspace = self.workspace.update_active_document(doc, true);
         self.mark_recovery_needed();
         self.last_selection = Some((new_s, new_e));
-        self.pending_focus_block = Some((idx, None));
+        self.pending_focus_block = Some((idx, Some((s_char, e_char))));
     }
 
     fn apply_convert_block(&mut self, kind: BlockKind) {
@@ -314,7 +318,7 @@ impl WizzymarkApp {
             }
             ChromeAction::NewTab => {
                 self.workspace = self.workspace.new_tab();
-                self.pending_focus_block = Some((0, Some(0)));
+                self.pending_focus_block = Some((0, Some((0, 0))));
                 self.scroll_active_tab_pending = true;
                 self.selected_blocks = None;
                 self.refresh_search();
@@ -606,6 +610,8 @@ impl eframe::App for WizzymarkApp {
                             match tab.mode {
                                 EditorMode::Wysiwyg => {
                                     let focus_req = self.pending_focus_block.take();
+                                    let had_explicit_cursor =
+                                        matches!(focus_req, Some((_, Some(_))));
                                     let scroll_match = self.find_scroll_pending;
                                     self.find_scroll_pending = false;
                                     let wysiwyg_out = render_wysiwyg_document(
@@ -623,8 +629,10 @@ impl eframe::App for WizzymarkApp {
                                         self.find_active,
                                         scroll_match,
                                     );
-                                    if let Some(sel) = wysiwyg_out.selection_range {
-                                        self.last_selection = Some(sel);
+                                    if !had_explicit_cursor {
+                                        if let Some(sel) = wysiwyg_out.selection_range {
+                                            self.last_selection = Some(sel);
+                                        }
                                     }
                                     if let Some(sb) = wysiwyg_out.selected_blocks_change {
                                         self.selected_blocks = sb;

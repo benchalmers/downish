@@ -24,7 +24,7 @@ pub struct WysiwygOutput {
     pub updated_doc: Option<Document>,
     pub record_history: bool,
     pub next_active_block: Option<usize>,
-    pub request_focus_block: Option<(usize, Option<usize>)>,
+    pub request_focus_block: Option<(usize, Option<(usize, usize)>)>,
     pub selection_range: Option<(usize, usize)>,
     pub selected_blocks_change: Option<Option<(usize, usize)>>,
     pub drag_anchor_change: Option<Option<usize>>,
@@ -272,7 +272,7 @@ fn render_editable_text(
     italic_base: bool,
     hint: &str,
     palette: &ThemePalette,
-    focus_request: Option<Option<usize>>,
+    focus_request: Option<Option<(usize, usize)>>,
 ) -> (String, egui::text_edit::TextEditOutput) {
     let mut draft = text.to_string();
     let palette_copy = *palette;
@@ -297,14 +297,19 @@ fn render_editable_text(
         .layouter(&mut layouter);
 
     let output = edit.show(ui);
-    if let Some(target_char_idx) = focus_request {
+    if let Some(target_range) = focus_request {
         output.response.request_focus();
-        if let Some(c_idx) = target_char_idx {
-            let clamped = c_idx.min(draft.chars().count());
+        if let Some((start_c, end_c)) = target_range {
+            let max_c = draft.chars().count();
+            let s = start_c.min(max_c);
+            let e = end_c.min(max_c);
             let mut state = output.state.clone();
-            state
-                .cursor
-                .set_char_range(Some(CCursorRange::one(CCursor::new(clamped))));
+            let range = if s == e {
+                CCursorRange::one(CCursor::new(s))
+            } else {
+                CCursorRange::two(CCursor::new(s), CCursor::new(e))
+            };
+            state.cursor.set_char_range(Some(range));
             state.store(ui.ctx(), output.response.id);
         }
     }
@@ -358,7 +363,8 @@ fn render_unfocused_rich_label(
             .map(|pos| {
                 let local = pos - resp.rect.min;
                 let display_idx = galley.cursor_from_pos(local).ccursor.index;
-                display_char_idx_to_raw_char_idx(text, display_idx)
+                let raw_idx = display_char_idx_to_raw_char_idx(text, display_idx);
+                (raw_idx, raw_idx)
             });
         out.next_active_block = Some(idx);
         out.request_focus_block = Some((idx, target_char));
@@ -373,7 +379,7 @@ pub fn render_wysiwyg_document(
     active_block: usize,
     selected_blocks: Option<(usize, usize)>,
     drag_anchor_block: Option<usize>,
-    pending_focus: Option<(usize, Option<usize>)>,
+    pending_focus: Option<(usize, Option<(usize, usize)>)>,
     palette: &ThemePalette,
     strings: &Strings,
     search_query: &str,
@@ -821,7 +827,7 @@ pub fn render_wysiwyg_document(
                                 out.record_history = true;
                             }
                             out.next_active_block = Some(next_idx);
-                            out.request_focus_block = Some((next_idx, Some(0)));
+                            out.request_focus_block = Some((next_idx, Some((0, 0))));
                         } else if edit_out.response.has_focus()
                             && down_pressed
                             && cursor_byte >= code_draft.len()
@@ -832,7 +838,7 @@ pub fn render_wysiwyg_document(
                                 out.record_history = true;
                             }
                             out.next_active_block = Some(next_idx);
-                            out.request_focus_block = Some((next_idx, Some(0)));
+                            out.request_focus_block = Some((next_idx, Some((0, 0))));
                         } else if edit_out.response.has_focus()
                             && up_pressed
                             && cursor_byte == 0
@@ -871,7 +877,7 @@ pub fn render_wysiwyg_document(
                         out.record_history = true;
                     }
                     out.next_active_block = Some(next_idx);
-                    out.request_focus_block = Some((next_idx, Some(0)));
+                    out.request_focus_block = Some((next_idx, Some((0, 0))));
                 }
                 ui.add_space(6.0);
             }
@@ -1048,7 +1054,7 @@ pub fn render_wysiwyg_document(
                         out.record_history = true;
                     }
                     out.next_active_block = Some(next_idx);
-                    out.request_focus_block = Some((next_idx, Some(0)));
+                    out.request_focus_block = Some((next_idx, Some((0, 0))));
                 } else if frame_resp.response.clicked() {
                     out.next_active_block = Some(idx);
                 }
@@ -1142,7 +1148,7 @@ fn handle_block_edit_events(
         out.updated_doc = Some(split_doc);
         out.record_history = true;
         out.next_active_block = Some(next_idx);
-        out.request_focus_block = Some((next_idx, Some(0)));
+        out.request_focus_block = Some((next_idx, Some((0, 0))));
         return;
     }
 
@@ -1150,10 +1156,12 @@ fn handle_block_edit_events(
     {
         let (merged, target_idx, merge_byte_col) = merge_with_previous(doc, idx);
         if merged != *doc {
-            let merge_char_col = merged
-                .blocks
-                .get(target_idx)
-                .map(|b| b.plain_text()[..merge_byte_col.min(b.plain_text().len())].chars().count());
+            let merge_char_col = merged.blocks.get(target_idx).map(|b| {
+                let c = b.plain_text()[..merge_byte_col.min(b.plain_text().len())]
+                    .chars()
+                    .count();
+                (c, c)
+            });
             out.updated_doc = Some(merged);
             out.record_history = true;
             out.next_active_block = Some(target_idx);
@@ -1174,7 +1182,7 @@ fn handle_block_edit_events(
         && idx + 1 < doc.blocks.len()
     {
         out.next_active_block = Some(idx + 1);
-        out.request_focus_block = Some((idx + 1, Some(0)));
+        out.request_focus_block = Some((idx + 1, Some((0, 0))));
         return;
     }
 

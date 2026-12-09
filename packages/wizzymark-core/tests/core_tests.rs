@@ -858,3 +858,30 @@ fn display_char_idx_maps_accurately_to_raw_markdown_char_idx() {
     // Unicode: "café **latte**" -> displayed "café latte"
     assert_eq!(display_char_idx_to_raw_char_idx("café **latte**", 7), 9);
 }
+
+#[test]
+fn toggle_inline_wrap_empty_selection_places_cursor_inside_and_toggles_cleanly_back() {
+    // At end of text
+    let (once, s1, e1) = toggle_inline_wrap("hello ", 6, 6, "**");
+    assert_eq!(once, "hello ****");
+    assert_eq!((s1, e1), (8, 8));
+    let (twice, s2, e2) = toggle_inline_wrap(&once, s1, e1, "**");
+    assert_eq!(twice, "hello ");
+    assert_eq!((s2, e2), (6, 6));
+
+    // In empty block
+    let (once_empty, se1, ee1) = toggle_inline_wrap("", 0, 0, "**");
+    assert_eq!(once_empty, "****");
+    assert_eq!((se1, ee1), (2, 2));
+    let (twice_empty, se2, ee2) = toggle_inline_wrap(&once_empty, se1, ee1, "**");
+    assert_eq!(twice_empty, "");
+    assert_eq!((se2, ee2), (0, 0));
+
+    // In middle of text
+    let (once_mid, sm1, em1) = toggle_inline_wrap("hello world", 5, 5, "**");
+    assert_eq!(once_mid, "hello**** world");
+    assert_eq!((sm1, em1), (7, 7));
+    let (twice_mid, sm2, em2) = toggle_inline_wrap(&once_mid, sm1, em1, "**");
+    assert_eq!(twice_mid, "hello world");
+    assert_eq!((sm2, em2), (5, 5));
+}
