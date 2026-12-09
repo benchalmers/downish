@@ -20,7 +20,9 @@ use crate::chrome::{
 };
 use crate::prefs;
 use crate::theme::{ThemeMode, install_native_fonts};
-use crate::wysiwyg::{render_source_editor, render_wysiwyg_document};
+use crate::wysiwyg::{
+    block_edit_id, char_idx_to_byte_idx, render_source_editor, render_wysiwyg_document,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PendingClose {
@@ -242,7 +244,18 @@ impl WizzymarkApp {
         };
     }
 
-    fn apply_inline_wrap(&mut self, marker: &str) {
+    fn live_block_selection(&self, ctx: &egui::Context, tab_id: u64, idx: usize, text: &str) -> Option<(usize, usize)> {
+        let id = block_edit_id(tab_id, idx);
+        egui::TextEdit::load_state(ctx, id)
+            .and_then(|state| state.cursor.char_range())
+            .map(|cr| {
+                let a = char_idx_to_byte_idx(text, cr.primary.index);
+                let b = char_idx_to_byte_idx(text, cr.secondary.index);
+                (a.min(b), a.max(b))
+            })
+    }
+
+    fn apply_inline_wrap(&mut self, ctx: &egui::Context, marker: &str) {
         let tab = self.workspace.active_tab();
         if tab.mode != EditorMode::Wysiwyg {
             return;
@@ -255,12 +268,16 @@ impl WizzymarkApp {
                 return;
             }
         }
+        let tab_id = tab.id;
         let idx = tab.active_block;
         let Some(block) = tab.document.blocks.get(idx) else {
             return;
         };
         let text = block.plain_text();
-        let (start, end) = self.last_selection.unwrap_or((0, text.len()));
+        let (start, end) = self
+            .live_block_selection(ctx, tab_id, idx, &text)
+            .or(self.last_selection)
+            .unwrap_or((text.len(), text.len()));
         let (updated, new_s, new_e) = toggle_inline_wrap(&text, start, end, marker);
         let s_char = updated[..new_s].chars().count();
         let e_char = updated[..new_e].chars().count();
@@ -271,17 +288,21 @@ impl WizzymarkApp {
         self.pending_focus_block = Some((idx, Some((s_char, e_char))));
     }
 
-    fn apply_insert_link(&mut self) {
+    fn apply_insert_link(&mut self, ctx: &egui::Context) {
         let tab = self.workspace.active_tab();
         if tab.mode != EditorMode::Wysiwyg {
             return;
         }
+        let tab_id = tab.id;
         let idx = tab.active_block;
         let Some(block) = tab.document.blocks.get(idx) else {
             return;
         };
         let text = block.plain_text();
-        let (start, end) = self.last_selection.unwrap_or((text.len(), text.len()));
+        let (start, end) = self
+            .live_block_selection(ctx, tab_id, idx, &text)
+            .or(self.last_selection)
+            .unwrap_or((text.len(), text.len()));
         let (updated, new_s, new_e) = insert_markdown_link(&text, start, end, "https://");
         let s_char = updated[..new_s].chars().count();
         let e_char = updated[..new_e].chars().count();
@@ -368,8 +389,8 @@ impl WizzymarkApp {
                 self.find_active = None;
                 self.find_scroll_pending = false;
             }
-            ChromeAction::WrapInline(marker) => self.apply_inline_wrap(marker),
-            ChromeAction::InsertLink => self.apply_insert_link(),
+            ChromeAction::WrapInline(marker) => self.apply_inline_wrap(ctx, marker),
+            ChromeAction::InsertLink => self.apply_insert_link(ctx),
             ChromeAction::ConvertBlock(kind) => self.apply_convert_block(kind),
             ChromeAction::DismissError => {
                 self.error_banner = None;
@@ -383,6 +404,7 @@ impl WizzymarkApp {
         let mut did_redo = false;
         let mut select_all_blocks = false;
 
+        let mut triggered = None;
         if is_wysiwyg {
             ctx.input_mut(|i| {
                 if i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
@@ -393,6 +415,16 @@ impl WizzymarkApp {
                     did_undo = true;
                 } else if i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::A) {
                     select_all_blocks = true;
+                } else if i.consume_key(Modifiers::COMMAND, Key::B) {
+                    triggered = Some(ChromeAction::WrapInline("**"));
+                } else if i.consume_key(Modifiers::COMMAND, Key::I) {
+                    triggered = Some(ChromeAction::WrapInline("*"));
+                } else if i.consume_key(Modifiers::COMMAND, Key::Backtick) {
+                    triggered = Some(ChromeAction::WrapInline("`"));
+                } else if i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::X) {
+                    triggered = Some(ChromeAction::WrapInline("~~"));
+                } else if i.consume_key(Modifiers::COMMAND, Key::K) {
+                    triggered = Some(ChromeAction::InsertLink);
                 }
             });
         }
@@ -410,6 +442,10 @@ impl WizzymarkApp {
         if select_all_blocks {
             let last = self.workspace.active_tab().document.blocks.len().saturating_sub(1);
             self.selected_blocks = Some((0, last));
+            return;
+        }
+        if let Some(action) = triggered {
+            self.handle_chrome_action(ctx, action);
             return;
         }
 
@@ -436,16 +472,6 @@ impl WizzymarkApp {
                 triggered = Some(ChromeAction::ToggleMode);
             } else if ctrl && i.key_pressed(Key::F) {
                 triggered = Some(ChromeAction::ToggleFind);
-            } else if ctrl && i.key_pressed(Key::B) {
-                triggered = Some(ChromeAction::WrapInline("**"));
-            } else if ctrl && i.key_pressed(Key::I) {
-                triggered = Some(ChromeAction::WrapInline("*"));
-            } else if ctrl && i.key_pressed(Key::Backtick) {
-                triggered = Some(ChromeAction::WrapInline("`"));
-            } else if ctrl && shift && i.key_pressed(Key::X) {
-                triggered = Some(ChromeAction::WrapInline("~~"));
-            } else if ctrl && i.key_pressed(Key::K) {
-                triggered = Some(ChromeAction::InsertLink);
             } else if ctrl && i.key_pressed(Key::Num1) {
                 triggered = Some(ChromeAction::ConvertBlock(BlockKind::Heading(1)));
             } else if ctrl && i.key_pressed(Key::Num2) {

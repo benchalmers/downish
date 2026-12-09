@@ -257,7 +257,7 @@ fn build_inline_edit_job(
     job
 }
 
-fn block_edit_id(tab_id: u64, block_index: usize) -> Id {
+pub fn block_edit_id(tab_id: u64, block_index: usize) -> Id {
     Id::new(("wizzymark_block", tab_id, block_index))
 }
 
@@ -392,9 +392,9 @@ pub fn render_wysiwyg_document(
     let ctrl_enter_pressed = ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command);
     let tab_pressed = ui.input(|i| i.key_pressed(Key::Tab) && !i.modifiers.shift && !i.modifiers.command);
     let backspace_pressed = ui.input(|i| i.key_pressed(Key::Backspace));
-    let up_pressed = ui.input(|i| i.key_pressed(Key::ArrowUp));
-    let down_pressed = ui.input(|i| i.key_pressed(Key::ArrowDown));
     let shift_held = ui.input(|i| i.modifiers.shift);
+    let up_pressed = ui.input(|i| i.key_pressed(Key::ArrowUp) && !i.modifiers.shift);
+    let down_pressed = ui.input(|i| i.key_pressed(Key::ArrowDown) && !i.modifiers.shift);
     let (pointer_pos, primary_pressed, primary_down) = ui.input(|i| {
         (
             i.pointer.interact_pos(),
@@ -1202,7 +1202,7 @@ fn handle_block_edit_events(
     }
 }
 
-fn char_idx_to_byte_idx(s: &str, char_idx: usize) -> usize {
+pub fn char_idx_to_byte_idx(s: &str, char_idx: usize) -> usize {
     s.char_indices()
         .nth(char_idx)
         .map_or(s.len(), |(byte_idx, _)| byte_idx)
