@@ -323,6 +323,7 @@ fn render_editable_text(
         .id(block_edit_id(tab_id, block_index))
         .frame(false)
         .desired_rows(1)
+        .min_size(Vec2::new(ui.available_width(), base_size * 1.55))
         .desired_width(ui.available_width())
         .hint_text(RichText::new(hint).color(palette.text_muted).size(base_size))
         .layouter(&mut layouter);
