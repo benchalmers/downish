@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use wizzymark_core::editor::{
     BlockKind, add_table_column, add_table_row, convert_block_type, detect_block_shortcut,
-    ensure_trailing_paragraph, exit_block_below, merge_with_previous, split_block, toggle_task,
-    update_block_text,
+    ensure_trailing_paragraph, exit_block_below, merge_with_previous, split_block,
+    toggle_inline_wrap_across_blocks, toggle_task, update_block_text,
 };
 use wizzymark_core::history::History;
 use wizzymark_core::inline::{
@@ -776,4 +776,56 @@ fn recovery_captures_only_when_dirty_and_roundtrips_workspace() {
     assert_eq!(restored.tabs[0].source_text, "# Draft\n\nEdited body");
     assert!(restored.tabs[1].is_dirty());
     assert_eq!(restored.tabs[1].source_text, "# Scratch\n\nUnsaved thought");
+}
+
+#[test]
+fn toggle_inline_wrap_across_blocks_bolds_and_unbolds_selection_and_supports_single_undo() {
+    let md = "# Title\n\nFirst paragraph\n\n- Bullet item\n\n---\n\nSecond paragraph";
+    let ws = TabWorkspace::new().open_document(PathBuf::from("C:/docs/multi.md"), md);
+
+    // Bold across blocks 1..=4 (First paragraph, Bullet item, HR skipped, Second paragraph)
+    let bolded = toggle_inline_wrap_across_blocks(&ws.active_tab().document, 1, 4, "**");
+    assert_eq!(
+        bolded.blocks[0],
+        Block::Heading {
+            level: 1,
+            text: "Title".into()
+        }
+    );
+    assert_eq!(
+        bolded.blocks[1],
+        Block::Paragraph {
+            text: "**First paragraph**".into()
+        }
+    );
+    assert_eq!(
+        bolded.blocks[2],
+        Block::BulletItem {
+            indent: 0,
+            text: "**Bullet item**".into()
+        }
+    );
+    assert_eq!(bolded.blocks[3], Block::HorizontalRule);
+    assert_eq!(
+        bolded.blocks[4],
+        Block::Paragraph {
+            text: "**Second paragraph**".into()
+        }
+    );
+
+    // Calling again when all text blocks in range are already bold unwraps them cleanly
+    let unbolded = toggle_inline_wrap_across_blocks(&bolded, 4, 1, "**");
+    assert_eq!(unbolded, ws.active_tab().document);
+
+    // Single Ctrl+Z undo reverts the entire multi-block bold in one step
+    let ws = ws.update_active_document(bolded, true);
+    assert!(ws.active_tab().is_dirty());
+    let ws = ws.undo_active();
+    assert!(!ws.active_tab().is_dirty());
+    assert_eq!(
+        ws.active_tab().document.blocks[1],
+        Block::Paragraph {
+            text: "First paragraph".into()
+        }
+    );
 }

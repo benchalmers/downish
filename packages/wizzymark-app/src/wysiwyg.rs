@@ -22,6 +22,8 @@ pub struct WysiwygOutput {
     pub next_active_block: Option<usize>,
     pub request_focus_block: Option<usize>,
     pub selection_range: Option<(usize, usize)>,
+    pub selected_blocks_change: Option<Option<(usize, usize)>>,
+    pub drag_anchor_change: Option<Option<usize>>,
 }
 
 impl WysiwygOutput {
@@ -32,6 +34,8 @@ impl WysiwygOutput {
             next_active_block: None,
             request_focus_block: None,
             selection_range: None,
+            selected_blocks_change: None,
+            drag_anchor_change: None,
         }
     }
 }
@@ -337,6 +341,8 @@ pub fn render_wysiwyg_document(
     tab_id: u64,
     doc: &Document,
     active_block: usize,
+    selected_blocks: Option<(usize, usize)>,
+    drag_anchor_block: Option<usize>,
     pending_focus: Option<usize>,
     palette: &ThemePalette,
     strings: &Strings,
@@ -352,6 +358,20 @@ pub fn render_wysiwyg_document(
     let backspace_pressed = ui.input(|i| i.key_pressed(Key::Backspace));
     let up_pressed = ui.input(|i| i.key_pressed(Key::ArrowUp));
     let down_pressed = ui.input(|i| i.key_pressed(Key::ArrowDown));
+    let shift_held = ui.input(|i| i.modifiers.shift);
+    let (pointer_pos, primary_pressed, primary_down) = ui.input(|i| {
+        (
+            i.pointer.interact_pos(),
+            i.pointer.primary_pressed(),
+            i.pointer.primary_down(),
+        )
+    });
+    if !primary_down && drag_anchor_block.is_some() {
+        out.drag_anchor_change = Some(None);
+    }
+    if ui.input(|i| i.key_pressed(Key::Escape)) && selected_blocks.is_some() {
+        out.selected_blocks_change = Some(None);
+    }
 
     let highlighted_block = active_match
         .and_then(|idx| search_matches.get(idx))
@@ -361,12 +381,20 @@ pub fn render_wysiwyg_document(
         let is_active = idx == active_block;
         let should_focus = pending_focus == Some(idx);
         let is_search_target = highlighted_block == Some(idx);
+        let is_multi_selected = selected_blocks
+            .map(|(lo, hi)| idx >= lo && idx <= hi)
+            .unwrap_or(false);
 
         let v_margin = match block {
             Block::BulletItem { .. } | Block::OrderedItem { .. } | Block::TaskItem { .. } => 2,
             _ => 5,
         };
-        let block_frame = if is_search_target {
+        let block_frame = if is_multi_selected {
+            Frame::NONE
+                .fill(palette.accent.linear_multiply(0.20))
+                .corner_radius(CornerRadius::same(4))
+                .inner_margin(Margin::symmetric(4, v_margin))
+        } else if is_search_target {
             Frame::NONE
                 .fill(palette.bg_search_hit.linear_multiply(0.25))
                 .corner_radius(CornerRadius::same(4))
@@ -971,6 +999,31 @@ pub fn render_wysiwyg_document(
         });
         if is_search_target && scroll_to_active_match {
             block_resp.response.scroll_to_me(Some(Align::Center));
+        }
+
+        if let Some(pos) = pointer_pos {
+            let rect = block_resp.response.rect;
+            let vertically_inside = pos.y >= rect.top() && pos.y <= rect.bottom();
+            if vertically_inside {
+                if primary_pressed {
+                    if shift_held {
+                        let anchor = drag_anchor_block.unwrap_or(active_block);
+                        out.selected_blocks_change = Some(Some((anchor.min(idx), anchor.max(idx))));
+                    } else {
+                        out.drag_anchor_change = Some(Some(idx));
+                        if selected_blocks.is_some() {
+                            out.selected_blocks_change = Some(None);
+                        }
+                    }
+                } else if primary_down {
+                    if let Some(anchor) = drag_anchor_block {
+                        if idx != anchor {
+                            out.selected_blocks_change =
+                                Some(Some((anchor.min(idx), anchor.max(idx))));
+                        }
+                    }
+                }
+            }
         }
     }
 

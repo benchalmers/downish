@@ -2,8 +2,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Key, Margin, ScrollArea, TopBottomPanel};
-use wizzymark_core::editor::{BlockKind, convert_block_type, update_block_text};
+use eframe::egui::{self, Key, Margin, Modifiers, ScrollArea, TopBottomPanel};
+use wizzymark_core::editor::{
+    BlockKind, convert_block_type, toggle_inline_wrap_across_blocks, update_block_text,
+};
 use wizzymark_core::inline::{insert_markdown_link, toggle_inline_wrap};
 use wizzymark_core::recovery::{
     capture_recovery, deserialize_recovery, restore_workspace, serialize_recovery,
@@ -36,6 +38,8 @@ pub struct WizzymarkApp {
     saved_flash_until: Option<Instant>,
     pending_focus_block: Option<usize>,
     last_selection: Option<(usize, usize)>,
+    selected_blocks: Option<(usize, usize)>,
+    drag_anchor_block: Option<usize>,
     find_open: bool,
     find_focus_pending: bool,
     find_scroll_pending: bool,
@@ -95,6 +99,8 @@ impl WizzymarkApp {
             saved_flash_until: None,
             pending_focus_block: Some(0),
             last_selection: None,
+            selected_blocks: None,
+            drag_anchor_block: None,
             find_open: false,
             find_focus_pending: false,
             find_scroll_pending: false,
@@ -156,6 +162,7 @@ impl WizzymarkApp {
                 self.workspace = self.workspace.open_document(path, &content);
                 self.pending_focus_block = Some(0);
                 self.scroll_active_tab_pending = true;
+                self.selected_blocks = None;
                 self.error_banner = None;
                 self.refresh_search();
             }
@@ -240,6 +247,14 @@ impl WizzymarkApp {
         if tab.mode != EditorMode::Wysiwyg {
             return;
         }
+        if let Some((start_blk, end_blk)) = self.selected_blocks {
+            if start_blk != end_blk {
+                let doc = toggle_inline_wrap_across_blocks(&tab.document, start_blk, end_blk, marker);
+                self.workspace = self.workspace.update_active_document(doc, true);
+                self.mark_recovery_needed();
+                return;
+            }
+        }
         let idx = tab.active_block;
         let Some(block) = tab.document.blocks.get(idx) else {
             return;
@@ -290,13 +305,18 @@ impl WizzymarkApp {
             ChromeAction::SelectTab(idx) => {
                 self.workspace = self.workspace.select_tab(idx);
                 self.scroll_active_tab_pending = true;
+                self.selected_blocks = None;
                 self.refresh_search();
             }
-            ChromeAction::CloseTab(idx) => self.request_close_tab(idx),
+            ChromeAction::CloseTab(idx) => {
+                self.selected_blocks = None;
+                self.request_close_tab(idx);
+            }
             ChromeAction::NewTab => {
                 self.workspace = self.workspace.new_tab();
                 self.pending_focus_block = Some(0);
                 self.scroll_active_tab_pending = true;
+                self.selected_blocks = None;
                 self.refresh_search();
             }
             ChromeAction::OpenFile => self.open_file_dialog(),
@@ -354,6 +374,41 @@ impl WizzymarkApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        let is_wysiwyg = self.workspace.active_tab().mode == EditorMode::Wysiwyg;
+        let mut did_undo = false;
+        let mut did_redo = false;
+        let mut select_all_blocks = false;
+
+        if is_wysiwyg {
+            ctx.input_mut(|i| {
+                if i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+                    || i.consume_key(Modifiers::COMMAND, Key::Y)
+                {
+                    did_redo = true;
+                } else if i.consume_key(Modifiers::COMMAND, Key::Z) {
+                    did_undo = true;
+                } else if i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::A) {
+                    select_all_blocks = true;
+                }
+            });
+        }
+
+        if did_undo {
+            self.workspace = self.workspace.undo_active();
+            self.mark_recovery_needed();
+            return;
+        }
+        if did_redo {
+            self.workspace = self.workspace.redo_active();
+            self.mark_recovery_needed();
+            return;
+        }
+        if select_all_blocks {
+            let last = self.workspace.active_tab().document.blocks.len().saturating_sub(1);
+            self.selected_blocks = Some((0, last));
+            return;
+        }
+
         let mut triggered = None;
         ctx.input(|i| {
             let ctrl = i.modifiers.command;
@@ -402,21 +457,7 @@ impl WizzymarkApp {
                     self.workspace.next_tab()
                 };
                 self.scroll_active_tab_pending = true;
-            } else if ctrl && shift && i.key_pressed(Key::Z) {
-                if self.workspace.active_tab().mode == EditorMode::Wysiwyg {
-                    self.workspace = self.workspace.redo_active();
-                    self.mark_recovery_needed();
-                }
-            } else if ctrl && i.key_pressed(Key::Y) {
-                if self.workspace.active_tab().mode == EditorMode::Wysiwyg {
-                    self.workspace = self.workspace.redo_active();
-                    self.mark_recovery_needed();
-                }
-            } else if ctrl && i.key_pressed(Key::Z) {
-                if self.workspace.active_tab().mode == EditorMode::Wysiwyg {
-                    self.workspace = self.workspace.undo_active();
-                    self.mark_recovery_needed();
-                }
+                self.selected_blocks = None;
             }
         });
 
@@ -572,6 +613,8 @@ impl eframe::App for WizzymarkApp {
                                         tab.id,
                                         &tab.document,
                                         tab.active_block,
+                                        self.selected_blocks,
+                                        self.drag_anchor_block,
                                         focus_req,
                                         &palette,
                                         &self.strings,
@@ -582,6 +625,12 @@ impl eframe::App for WizzymarkApp {
                                     );
                                     if let Some(sel) = wysiwyg_out.selection_range {
                                         self.last_selection = Some(sel);
+                                    }
+                                    if let Some(sb) = wysiwyg_out.selected_blocks_change {
+                                        self.selected_blocks = sb;
+                                    }
+                                    if let Some(da) = wysiwyg_out.drag_anchor_change {
+                                        self.drag_anchor_block = da;
                                     }
                                     if let Some(next_doc) = wysiwyg_out.updated_doc {
                                         self.workspace = self

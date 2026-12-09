@@ -503,6 +503,104 @@ pub fn add_table_column(doc: &Document, index: usize, header: &str) -> Document 
     Document { blocks }
 }
 
+fn block_inline_text(block: &Block) -> Option<&str> {
+    match block {
+        Block::Heading { text, .. }
+        | Block::Paragraph { text }
+        | Block::BulletItem { text, .. }
+        | Block::OrderedItem { text, .. }
+        | Block::TaskItem { text, .. }
+        | Block::Blockquote { text } => Some(text.as_str()),
+        Block::CodeBlock { .. } | Block::HorizontalRule | Block::Table { .. } => None,
+    }
+}
+
+fn is_wrapped_with(text: &str, marker: &str) -> bool {
+    text.len() >= marker.len() * 2 && text.starts_with(marker) && text.ends_with(marker)
+}
+
+fn replace_inline_text(block: &Block, new_text: String) -> Block {
+    match block {
+        Block::Heading { level, .. } => Block::Heading {
+            level: *level,
+            text: new_text,
+        },
+        Block::Paragraph { .. } => Block::Paragraph { text: new_text },
+        Block::BulletItem { indent, .. } => Block::BulletItem {
+            indent: *indent,
+            text: new_text,
+        },
+        Block::OrderedItem { indent, number, .. } => Block::OrderedItem {
+            indent: *indent,
+            number: *number,
+            text: new_text,
+        },
+        Block::TaskItem {
+            indent, checked, ..
+        } => Block::TaskItem {
+            indent: *indent,
+            checked: *checked,
+            text: new_text,
+        },
+        Block::Blockquote { .. } => Block::Blockquote { text: new_text },
+        _ => block.clone(),
+    }
+}
+
+pub fn toggle_inline_wrap_across_blocks(
+    doc: &Document,
+    start_block: usize,
+    end_block: usize,
+    marker: &str,
+) -> Document {
+    if doc.blocks.is_empty() || marker.is_empty() {
+        return doc.clone();
+    }
+    let last_valid = doc.blocks.len() - 1;
+    let lo = start_block.min(end_block).min(last_valid);
+    let hi = start_block.max(end_block).min(last_valid);
+
+    let non_empty_texts: Vec<&str> = doc.blocks[lo..=hi]
+        .iter()
+        .filter_map(block_inline_text)
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    if non_empty_texts.is_empty() {
+        return doc.clone();
+    }
+
+    let unwrap_all = non_empty_texts.iter().all(|t| is_wrapped_with(t, marker));
+    let m = marker.len();
+
+    let blocks = doc
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, block)| {
+            if i < lo || i > hi {
+                return block.clone();
+            }
+            let Some(text) = block_inline_text(block) else {
+                return block.clone();
+            };
+            if text.is_empty() {
+                return block.clone();
+            }
+            let updated = if unwrap_all {
+                text[m..text.len() - m].to_string()
+            } else if is_wrapped_with(text, marker) {
+                text.to_string()
+            } else {
+                format!("{marker}{text}{marker}")
+            };
+            replace_inline_text(block, updated)
+        })
+        .collect();
+
+    Document { blocks }
+}
+
 pub fn update_block_text(doc: &Document, index: usize, new_text: String) -> Document {
     let blocks = doc
         .blocks
