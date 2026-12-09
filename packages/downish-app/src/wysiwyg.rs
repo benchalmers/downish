@@ -5,17 +5,17 @@ use eframe::egui::{
     TextEdit, TextFormat, Vec2,
     text::{CCursor, CCursorRange, LayoutJob},
 };
-use wizzymark_core::editor::{
+use downish_core::editor::{
     add_table_column, add_table_row, detect_block_shortcut, ensure_trailing_paragraph,
     exit_block_below, merge_with_previous, split_block, toggle_task, update_block_text,
 };
-use wizzymark_core::inline::{
+use downish_core::inline::{
     InlineSpan, SegmentStyle, display_char_idx_to_raw_char_idx, parse_inline,
     tokenize_inline_segments,
 };
-use wizzymark_core::markdown::{Block, Document};
-use wizzymark_core::search::SearchMatch;
-use wizzymark_core::strings::Strings;
+use downish_core::markdown::{Block, Document};
+use downish_core::search::SearchMatch;
+use downish_core::strings::Strings;
 
 use crate::theme::{
     ThemePalette, font_family_bold, font_family_bold_italic, font_family_italic,
@@ -288,7 +288,7 @@ fn build_inline_edit_job(
 }
 
 pub fn block_edit_id(tab_id: u64, block_index: usize) -> Id {
-    Id::new(("wizzymark_block", tab_id, block_index))
+    Id::new(("downish_block", tab_id, block_index))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -854,7 +854,7 @@ pub fn render_wysiwyg_document(
                 );
             }
             Block::CodeBlock { language, code } => {
-                let copy_key = Id::new(("wizzymark_code_copied", tab_id, idx));
+                let copy_key = Id::new(("downish_code_copied", tab_id, idx));
                 let copied_until: Option<Instant> =
                     ui.ctx().data(|d| d.get_temp::<Instant>(copy_key));
                 let just_copied = match copied_until {
@@ -1383,7 +1383,7 @@ pub fn render_source_editor(
     };
 
     let output = TextEdit::multiline(&mut draft)
-        .id(Id::new(("wizzymark_source", tab_id)))
+        .id(Id::new(("downish_source", tab_id)))
         .frame(false)
         .desired_width(ui.available_width())
         .desired_rows(30)

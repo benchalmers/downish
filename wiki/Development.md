@@ -20,9 +20,9 @@ Use the included PowerShell build script (which wires up Rust's bundled `rust-ll
 .\scripts\build.ps1 release
 ```
 
-The release binary is emitted at `target/release/wizzymark.exe` using LTO, symbol stripping, single codegen unit, and size optimization (`opt-level = "z"`) with `windows_subsystem = "windows"` so no console window appears.
+The release binary is emitted at `target/release/downish.exe` using LTO, symbol stripping, single codegen unit, size optimization (`opt-level = "z"`), `windows_subsystem = "windows"`, and an embedded multi-resolution Windows feather `.ico` resource via `scripts/embed-icon.ps1`.
 
 ## Testing & Coverage
 
 - All core features follow TDD (failing tests written before implementation).
-- Core library coverage target is **> 85%** across all modules in `packages/wizzymark-core`.
+- Core library coverage target is **> 85%** across all modules in `packages/downish-core`.

@@ -10,7 +10,7 @@ mod win_reg {
     const KEY_WRITE: u32 = 0x20006;
     const REG_SZ: u32 = 1;
     const RRF_RT_REG_SZ: u32 = 0x00000002;
-    const SUBKEY: &str = "Software\\Wizzymark";
+    const SUBKEY: &str = "Software\\Downish";
     const VALUE_NAME: &str = "Theme";
 
     #[link(name = "advapi32")]
@@ -142,7 +142,7 @@ fn recovery_file_path() -> Option<std::path::PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("APPDATA").map(std::path::PathBuf::from))?;
-    Some(base.join("Wizzymark").join("recovery.json"))
+    Some(base.join("Downish").join("recovery.json"))
 }
 
 pub fn load_recovery_json() -> Option<String> {

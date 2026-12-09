@@ -5,15 +5,15 @@ use std::sync::Arc;
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Stroke, Visuals};
 
 pub fn font_family_bold() -> FontFamily {
-    FontFamily::Name("wizzymark_bold".into())
+    FontFamily::Name("downish_bold".into())
 }
 
 pub fn font_family_italic() -> FontFamily {
-    FontFamily::Name("wizzymark_italic".into())
+    FontFamily::Name("downish_italic".into())
 }
 
 pub fn font_family_bold_italic() -> FontFamily {
-    FontFamily::Name("wizzymark_bold_italic".into())
+    FontFamily::Name("downish_bold_italic".into())
 }
 
 fn load_windows_font(file_name: &str) -> Option<Arc<FontData>> {
@@ -192,66 +192,17 @@ impl ThemeMode {
     }
 }
 
+const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+
 pub fn build_app_icon() -> egui::IconData {
-    let size = 32usize;
-    let mut rgba = vec![0u8; size * size * 4];
-    let set_px = |buf: &mut [u8], x: usize, y: usize, r: u8, g: u8, b: u8, a: u8| {
-        if x < size && y < size {
-            let idx = (y * size + x) * 4;
-            buf[idx] = r;
-            buf[idx + 1] = g;
-            buf[idx + 2] = b;
-            buf[idx + 3] = a;
-        }
-    };
-
-    // Rounded slate square background (#1E222B) with subtle accent border (#60A5FA)
-    for y in 0..size {
-        for x in 0..size {
-            let dx = x.min(size - 1 - x);
-            let dy = y.min(size - 1 - y);
-            let in_corner_cut = dx + dy < 5;
-            if in_corner_cut {
-                continue;
-            }
-            let is_border = dx == 0 || dy == 0 || dx + dy == 5;
-            if is_border {
-                set_px(&mut rgba, x, y, 96, 165, 250, 255);
-            } else {
-                set_px(&mut rgba, x, y, 30, 34, 43, 255);
-            }
-        }
-    }
-
-    // Crisp geometric "W" monogram
-    let draw_seg = |buf: &mut [u8], x0: f32, y0: f32, x1: f32, y1: f32, color: [u8; 3]| {
-        for step in 0..=40 {
-            let t = step as f32 / 40.0;
-            let cx = x0 + (x1 - x0) * t;
-            let cy = y0 + (y1 - y0) * t;
-            for oy in -1..=1 {
-                for ox in -1..=1 {
-                    let px = (cx + ox as f32).round() as isize;
-                    let py = (cy + oy as f32).round() as isize;
-                    if px >= 0 && py >= 0 {
-                        set_px(buf, px as usize, py as usize, color[0], color[1], color[2], 255);
-                    }
-                }
-            }
-        }
-    };
-
-    let fg = [235, 239, 246];
-    let accent = [96, 165, 250];
-    draw_seg(&mut rgba, 6.0, 9.0, 10.5, 23.0, fg);
-    draw_seg(&mut rgba, 10.5, 23.0, 16.0, 13.0, accent);
-    draw_seg(&mut rgba, 16.0, 13.0, 21.5, 23.0, accent);
-    draw_seg(&mut rgba, 21.5, 23.0, 26.0, 9.0, fg);
-
+    let decoded = image::load_from_memory(APP_ICON_PNG)
+        .expect("embedded assets/icon.png must be a valid PNG")
+        .into_rgba8();
+    let (width, height) = decoded.dimensions();
     egui::IconData {
-        rgba,
-        width: size as u32,
-        height: size as u32,
+        rgba: decoded.into_raw(),
+        width,
+        height,
     }
 }
 

@@ -1,16 +1,16 @@
 # Architecture
 
-Wizzymark is structured as a Cargo monorepo under `packages/` to keep pure domain logic cleanly separated from native Windows rendering.
+Downish is structured as a Cargo monorepo under `packages/` to keep pure domain logic cleanly separated from native Windows rendering.
 
 ## Workspace Layout
 
 ```text
-wizzymark/
+downish/
 ├── Cargo.toml                   # Cargo workspace & size-optimized release profile
 ├── rust-toolchain.toml          # Pinned Windows GNU Rust toolchain
 ├── wiki/                        # OpenWiki documentation
 └── packages/
-    ├── wizzymark-core/          # Pure functional, UI-free Markdown & workspace engine
+    ├── downish-core/            # Pure functional, UI-free Markdown & workspace engine
     │   ├── locales/en.json      # Externalized UI strings (zero hardcoded copy in UI)
     │   ├── src/
     │   │   ├── strings.rs       # Typed i18n loader and template formatter
@@ -22,18 +22,19 @@ wizzymark/
     │   │   ├── search.rs        # Case-insensitive document search with wrap-around
     │   │   └── tabs.rs          # Immutable multi-file TabWorkspace manager
     │   └── tests/core_tests.rs  # Comprehensive unit & integration test suite
-    └── wizzymark-app/           # Native Windows GPU-accelerated GUI (eframe/egui + rfd)
+    └── downish-app/             # Native Windows GPU-accelerated GUI (eframe/egui + rfd)
+        ├── assets/              # Feather PNG + multi-size Windows ICO
         └── src/
             ├── main.rs          # Windows GUI entry point (no console window in release)
             ├── app.rs           # Application controller, shortcuts, file I/O, drag-and-drop
             ├── prefs.rs         # Windows Registry theme persistence & atomic recovery I/O
             ├── wysiwyg.rs       # Typora-style block WYSIWYG & syntax-colored Source editor
             ├── chrome.rs        # Tab bar, formatting bar, Find bar, status bar, dialogs
-            └── theme.rs         # Light & Dark palettes, native Windows fonts, custom W icon
+            └── theme.rs         # Light & Dark palettes, native Windows fonts, feather icon
 ```
 
 ## Design Principles
 
 - **Zero browser engine**: No Electron, no WebView2, no Chromium — pure native Rust compiled to a single lightweight Windows `.exe`.
-- **Functional & immutable core**: All state transitions in `wizzymark-core` take immutable references and return new values, making every editing, tab, and undo/redo transition deterministic and trivially testable.
-- **Externalized UI strings**: All user-facing text lives in `packages/wizzymark-core/locales/en.json`, loaded via `Strings::load_default()`.
+- **Functional & immutable core**: All state transitions in `downish-core` take immutable references and return new values, making every editing, tab, and undo/redo transition deterministic and trivially testable.
+- **Externalized UI strings**: All user-facing text lives in `packages/downish-core/locales/en.json`, loaded via `Strings::load_default()`.

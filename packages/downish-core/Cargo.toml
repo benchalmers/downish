@@ -1,9 +1,9 @@
 [package]
-name = "wizzymark-core"
+name = "downish-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Core Markdown AST, WYSIWYG editing operations, tab management, and i18n strings for Wizzymark"
+description = "Core Markdown AST, WYSIWYG editing operations, tab management, and i18n strings for Downish"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

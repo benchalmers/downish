@@ -1,27 +1,27 @@
 use std::path::PathBuf;
 
-use wizzymark_core::editor::{
+use downish_core::editor::{
     BlockKind, add_table_column, add_table_row, convert_block_type, detect_block_shortcut,
     ensure_trailing_paragraph, exit_block_below, merge_with_previous, split_block,
     toggle_inline_wrap_across_blocks, toggle_task, update_block_text,
 };
-use wizzymark_core::history::History;
-use wizzymark_core::inline::{
+use downish_core::history::History;
+use downish_core::inline::{
     InlineSpan, SegmentStyle, display_char_idx_to_raw_char_idx, insert_markdown_link, parse_inline,
     smart_paste_url, toggle_inline_wrap, tokenize_inline_segments,
 };
-use wizzymark_core::markdown::{Block, Document, parse_markdown, serialize_markdown};
-use wizzymark_core::recovery::{
+use downish_core::markdown::{Block, Document, parse_markdown, serialize_markdown};
+use downish_core::recovery::{
     capture_recovery, deserialize_recovery, restore_workspace, serialize_recovery,
 };
-use wizzymark_core::search::{find_matches, next_match_index, prev_match_index};
-use wizzymark_core::strings::Strings;
-use wizzymark_core::tabs::{EditorMode, TabWorkspace};
+use downish_core::search::{find_matches, next_match_index, prev_match_index};
+use downish_core::strings::Strings;
+use downish_core::tabs::{EditorMode, TabWorkspace};
 
 #[test]
 fn strings_loads_embedded_locale_and_formats_templates() {
     let s = Strings::load_default();
-    assert_eq!(s.app_title, "Wizzymark");
+    assert_eq!(s.app_title, "Downish");
     assert_eq!(s.untitled_tab, "Untitled");
     assert_eq!(
         Strings::format_template(&s.status_words, &[("count", "42")]),

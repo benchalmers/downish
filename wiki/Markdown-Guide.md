@@ -1,6 +1,6 @@
 # Markdown & WYSIWYG Guide
 
-Wizzymark provides a **Typora-style seamless WYSIWYG** editing experience backed by standard Markdown files.
+Downish provides a **Typora-style seamless WYSIWYG** editing experience backed by standard Markdown files.
 
 ## Typora-Style Auto-Shortcuts
 

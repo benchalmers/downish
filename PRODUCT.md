@@ -8,11 +8,11 @@ windows
 
 ## Users
 
-Primary user: a single developer/writer (Ben) using Wizzymark as a personal daily driver on Windows for fast, loose-file Markdown editing — notes, project READMEs, specs, and local wikis.
+Primary user: a single developer/writer (Ben) using Downish as a personal daily driver on Windows for fast, loose-file Markdown editing — notes, project READMEs, specs, and local wikis.
 
 ## Product Purpose
 
-Wizzymark lets you open, read, and edit multiple plain Markdown files side-by-side in tabs with Typora-style seamless WYSIWYG rendering and instant raw Source Mode fallback. Success means the app opens near-instantly, stays out of the way of writing, and never corrupts or locks you into anything other than standard `.md` files on disk.
+Downish lets you open, read, and edit multiple plain Markdown files side-by-side in tabs with Typora-style seamless WYSIWYG rendering and instant raw Source Mode fallback. Success means the app opens near-instantly, stays out of the way of writing, and never corrupts or locks you into anything other than standard `.md` files on disk.
 
 ## Positioning
 
@@ -20,7 +20,7 @@ A single portable native Windows `.exe` (~3–5 MB) with zero Electron, zero Web
 
 ## Operating Context
 
-- Native Windows desktop environment (`x86_64`), launched directly from Explorer, terminal (`wizzymark.exe file1.md file2.md`), or via drag-and-drop onto the window.
+- Native Windows desktop environment (`x86_64`), launched directly from Explorer, terminal (`downish.exe file1.md file2.md`), or via drag-and-drop onto the window.
 - Edits arbitrary local `.md` / `.markdown` / `.txt` files across repositories and folders without creating project indexes, databases, or hidden folders.
 - Multi-file tab workflow (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, unsaved-changes guard) with instant WYSIWYG ↔ Source Mode toggle (`Ctrl+/`), inline find (`Ctrl+F`), and bounded Undo/Redo.
 
@@ -30,20 +30,20 @@ A single portable native Windows `.exe` (~3–5 MB) with zero Electron, zero Web
 - **Fast startup time**: cold launch and file open must remain near-instant; avoid heavy startup work, background indexing, or network calls.
 - **Standard Markdown only**: operates strictly on plain `.md` files with no proprietary vault, database, or hidden metadata.
 - **Offline-only local editing**: no accounts, cloud sync, telemetry, or network dependencies.
-- **Externalized UI strings**: all user-facing copy lives in `packages/wizzymark-core/locales/en.json` for clean i18n and content separation.
-- **Architecture**: Cargo monorepo under `packages/` (`wizzymark-core` pure functional/immutable engine + `wizzymark-app` native Windows UI).
+- **Externalized UI strings**: all user-facing copy lives in `packages/downish-core/locales/en.json` for clean i18n and content separation.
+- **Architecture**: Cargo monorepo under `packages/` (`downish-core` pure functional/immutable engine + `downish-app` native Windows UI).
 
 ## Brand Commitments
 
-- Name: **Wizzymark**
+- Name: **Downish**
 - Voice: concise, utility-first, unobtrusive.
 
 ## Evidence on Hand
 
-- Working native Windows release executable at `target/release/wizzymark.exe` (3.13 MB).
-- Pure core engine and 21 passing tests in `packages/wizzymark-core/`.
+- Working native Windows release executable at `target/release/downish.exe` with embedded feather icon.
+- Pure core engine and 29 passing tests in `packages/downish-core/`.
 - OpenWiki documentation in `wiki/` (`Home.md`, `Architecture.md`, `Keyboard-Shortcuts.md`, `Markdown-Guide.md`, `Development.md`) and `README.md`.
-- Externalized English strings in `packages/wizzymark-core/locales/en.json`.
+- Externalized English strings in `packages/downish-core/locales/en.json`.
 - No public marketing site, external testimonials, or distribution installer exist; future work must not fabricate them.
 
 ## Product Principles

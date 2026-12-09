@@ -571,6 +571,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
+name = "downish-app"
+version = "0.1.0"
+dependencies = [
+ "downish-core",
+ "eframe",
+ "image",
+ "rfd",
+]
+
+[[package]]
+name = "downish-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2990,23 +3008,6 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
-
-[[package]]
-name = "wizzymark-app"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "rfd",
- "wizzymark-core",
-]
-
-[[package]]
-name = "wizzymark-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "writeable"

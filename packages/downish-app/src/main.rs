@@ -10,9 +10,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::ViewportBuilder;
-use wizzymark_core::strings::Strings;
+use downish_core::strings::Strings;
 
-use crate::app::WizzymarkApp;
+use crate::app::DownishApp;
 
 fn main() -> eframe::Result {
     let strings = Strings::load_default();
@@ -30,8 +30,8 @@ fn main() -> eframe::Result {
     };
 
     eframe::run_native(
-        "wizzymark",
+        "downish",
         options,
-        Box::new(move |cc| Ok(Box::new(WizzymarkApp::new(cc, initial_files, initial_theme)))),
+        Box::new(move |cc| Ok(Box::new(DownishApp::new(cc, initial_files, initial_theme)))),
     )
 }

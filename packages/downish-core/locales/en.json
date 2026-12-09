@@ -1,5 +1,5 @@
 {
-  "app_title": "Wizzymark",
+  "app_title": "Downish",
   "untitled_tab": "Untitled",
   "new_tab_tooltip": "New Tab (Ctrl+T)",
   "close_tab_tooltip": "Close Tab (Ctrl+W)",
@@ -78,6 +78,6 @@
   "help_prefixes_body": "# .. ######   Heading   ·   -  Bullet   ·   1.  Ordered\n- [ ]   Task Checkbox   ·   >  Blockquote\n```lang   Code Block   ·   ---  Horizontal Rule",
   "file_filter_markdown": "Markdown",
   "file_filter_all": "All Files",
-  "welcome_title": "Welcome to Wizzymark",
+  "welcome_title": "Welcome to Downish",
   "welcome_body": "A fast, lightweight native Windows WYSIWYG Markdown editor."
 }

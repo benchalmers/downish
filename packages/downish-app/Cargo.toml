@@ -1,18 +1,19 @@
 [package]
-name = "wizzymark-app"
+name = "downish-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Native Windows GPU-accelerated WYSIWYG Markdown editor"
 
 [[bin]]
-name = "wizzymark"
+name = "downish"
 path = "src/main.rs"
 
 [dependencies]
-wizzymark-core = { path = "../wizzymark-core" }
+downish-core = { path = "../downish-core" }
 eframe = { version = "0.31", default-features = false, features = [
     "default_fonts",
     "glow",
 ] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.15"

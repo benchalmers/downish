@@ -2,10 +2,10 @@ use eframe::egui::{
     self, Align, Button, CornerRadius, Frame, Key, Layout, Margin, RichText, ScrollArea, Stroke,
     TextEdit, Vec2, scroll_area::ScrollBarVisibility,
 };
-use wizzymark_core::editor::BlockKind;
-use wizzymark_core::markdown::{Block, DocumentStats};
-use wizzymark_core::strings::Strings;
-use wizzymark_core::tabs::{EditorMode, TabWorkspace};
+use downish_core::editor::BlockKind;
+use downish_core::markdown::{Block, DocumentStats};
+use downish_core::strings::Strings;
+use downish_core::tabs::{EditorMode, TabWorkspace};
 
 use crate::theme::{ThemeMode, ThemePalette};
 

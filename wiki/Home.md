@@ -1,6 +1,6 @@
-# Wizzymark Wiki
+# Downish Wiki
 
-Welcome to the **Wizzymark** documentation — a fast, lightweight, pure-Rust native Windows WYSIWYG Markdown editor with multi-file tabs.
+Welcome to the **Downish** documentation — a fast, lightweight, pure-Rust native Windows WYSIWYG Markdown editor with multi-file tabs.
 
 ## Pages
 

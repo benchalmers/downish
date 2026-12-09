@@ -3,16 +3,16 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Key, Margin, Modifiers, ScrollArea, TopBottomPanel};
-use wizzymark_core::editor::{
+use downish_core::editor::{
     BlockKind, convert_block_type, toggle_inline_wrap_across_blocks, update_block_text,
 };
-use wizzymark_core::inline::{insert_markdown_link, smart_paste_url, toggle_inline_wrap};
-use wizzymark_core::recovery::{
+use downish_core::inline::{insert_markdown_link, smart_paste_url, toggle_inline_wrap};
+use downish_core::recovery::{
     capture_recovery, deserialize_recovery, restore_workspace, serialize_recovery,
 };
-use wizzymark_core::search::{SearchMatch, find_matches, next_match_index, prev_match_index};
-use wizzymark_core::strings::Strings;
-use wizzymark_core::tabs::{EditorMode, TabWorkspace};
+use downish_core::search::{SearchMatch, find_matches, next_match_index, prev_match_index};
+use downish_core::strings::Strings;
+use downish_core::tabs::{EditorMode, TabWorkspace};
 
 use crate::chrome::{
     ChromeAction, UnsavedDecision, render_find_bar, render_formatting_bar, render_shortcuts_modal,
@@ -30,7 +30,7 @@ enum PendingClose {
     Window(usize),
 }
 
-pub struct WizzymarkApp {
+pub struct DownishApp {
     workspace: TabWorkspace,
     strings: Strings,
     theme: ThemeMode,
@@ -55,7 +55,7 @@ pub struct WizzymarkApp {
     error_banner: Option<String>,
 }
 
-impl WizzymarkApp {
+impl DownishApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         initial_files: Vec<PathBuf>,
@@ -558,7 +558,7 @@ impl WizzymarkApp {
     }
 }
 
-impl eframe::App for WizzymarkApp {
+impl eframe::App for DownishApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_window_close {
             if let Some(dirty_idx) = self.workspace.first_dirty_tab() {
