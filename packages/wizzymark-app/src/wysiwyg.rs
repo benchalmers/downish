@@ -3,8 +3,8 @@ use eframe::egui::{
     TextEdit, TextFormat, Vec2, text::LayoutJob,
 };
 use wizzymark_core::editor::{
-    detect_block_shortcut, ensure_trailing_paragraph, exit_block_below, merge_with_previous,
-    split_block, toggle_task, update_block_text,
+    add_table_column, add_table_row, detect_block_shortcut, ensure_trailing_paragraph,
+    exit_block_below, merge_with_previous, split_block, toggle_task, update_block_text,
 };
 use wizzymark_core::inline::{InlineSpan, SegmentStyle, parse_inline, tokenize_inline_segments};
 use wizzymark_core::markdown::{Block, Document};
@@ -348,6 +348,7 @@ pub fn render_wysiwyg_document(
     let mut out = WysiwygOutput::none();
     let enter_pressed = ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift && !i.modifiers.command);
     let ctrl_enter_pressed = ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command);
+    let tab_pressed = ui.input(|i| i.key_pressed(Key::Tab) && !i.modifiers.shift && !i.modifiers.command);
     let backspace_pressed = ui.input(|i| i.key_pressed(Key::Backspace));
     let up_pressed = ui.input(|i| i.key_pressed(Key::ArrowUp));
     let down_pressed = ui.input(|i| i.key_pressed(Key::ArrowDown));
@@ -797,6 +798,10 @@ pub fn render_wysiwyg_document(
                         let mut next_headers = headers.clone();
                         let mut next_rows = rows.clone();
                         let mut changed = false;
+                        let mut append_row_requested = false;
+                        let mut append_col_requested = false;
+                        let row_count = next_rows.len();
+                        let col_count = next_headers.len();
 
                         egui::Grid::new(("table", tab_id, idx))
                             .striped(true)
@@ -809,8 +814,16 @@ pub fn render_wysiwyg_document(
                                             .frame(false)
                                             .font(FontId::new(14.0, font_family_bold()))
                                             .desired_width(110.0);
-                                        if ui.add(edit).changed() {
+                                        let cell_resp = ui.add(edit);
+                                        if cell_resp.changed() {
                                             changed = true;
+                                        }
+                                        if row_count == 0
+                                            && col_idx + 1 == col_count
+                                            && cell_resp.has_focus()
+                                            && tab_pressed
+                                        {
+                                            append_row_requested = true;
                                         }
                                     } else {
                                         let resp = ui
@@ -830,6 +843,7 @@ pub fn render_wysiwyg_document(
                                 }
                                 ui.end_row();
                                 for (row_idx, row) in next_rows.iter_mut().enumerate() {
+                                    let this_row_cols = row.len();
                                     for (col_idx, cell) in row.iter_mut().enumerate() {
                                         if is_active {
                                             let edit = TextEdit::singleline(cell)
@@ -837,8 +851,16 @@ pub fn render_wysiwyg_document(
                                                 .frame(false)
                                                 .font(FontId::new(14.0, FontFamily::Proportional))
                                                 .desired_width(110.0);
-                                            if ui.add(edit).changed() {
+                                            let cell_resp = ui.add(edit);
+                                            if cell_resp.changed() {
                                                 changed = true;
+                                            }
+                                            if row_idx + 1 == row_count
+                                                && col_idx + 1 == this_row_cols
+                                                && cell_resp.has_focus()
+                                                && tab_pressed
+                                            {
+                                                append_row_requested = true;
                                             }
                                         } else {
                                             let resp = ui
@@ -860,13 +882,70 @@ pub fn render_wysiwyg_document(
                                 }
                             });
 
-                        if changed {
+                        if is_active {
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(&strings.table_add_row)
+                                                .size(11.5)
+                                                .color(palette.text_muted),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .clicked()
+                                {
+                                    append_row_requested = true;
+                                }
+                                ui.separator();
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(&strings.table_add_col)
+                                                .size(11.5)
+                                                .color(palette.text_muted),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .clicked()
+                                {
+                                    append_col_requested = true;
+                                }
+                            });
+                        }
+
+                        let mut updated = if changed {
                             let mut next = doc.clone();
                             next.blocks[idx] = Block::Table {
                                 headers: next_headers,
                                 rows: next_rows,
                             };
-                            out.updated_doc = Some(next);
+                            Some(next)
+                        } else {
+                            None
+                        };
+
+                        if append_row_requested {
+                            let base = updated.as_ref().unwrap_or(doc);
+                            let next_doc = add_table_row(base, idx);
+                            let new_row_idx = rows.len();
+                            ui.ctx().memory_mut(|m| {
+                                m.request_focus(Id::new(("tbl_c", tab_id, idx, new_row_idx, 0)));
+                            });
+                            updated = Some(next_doc);
+                        }
+                        if append_col_requested {
+                            let base = updated.as_ref().unwrap_or(doc);
+                            updated = Some(add_table_column(
+                                base,
+                                idx,
+                                &strings.table_new_col_header,
+                            ));
+                        }
+
+                        if let Some(next_doc) = updated {
+                            out.updated_doc = Some(next_doc);
                             out.record_history = true;
                         }
                     });

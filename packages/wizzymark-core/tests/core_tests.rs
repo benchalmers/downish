@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
 use wizzymark_core::editor::{
-    BlockKind, convert_block_type, detect_block_shortcut, ensure_trailing_paragraph,
-    exit_block_below, merge_with_previous, split_block, toggle_task, update_block_text,
+    BlockKind, add_table_column, add_table_row, convert_block_type, detect_block_shortcut,
+    ensure_trailing_paragraph, exit_block_below, merge_with_previous, split_block, toggle_task,
+    update_block_text,
 };
 use wizzymark_core::history::History;
 use wizzymark_core::inline::{
@@ -716,4 +717,32 @@ fn tab_workspace_first_dirty_tab_finds_unsaved_tabs_for_window_close_guard() {
 
     let ws = ws.select_tab(1).mark_active_saved(None);
     assert_eq!(ws.first_dirty_tab(), None);
+}
+
+#[test]
+fn add_table_row_and_column_extend_table_immutably() {
+    let doc = parse_markdown("| Name | Role |\n| --- | --- |\n| Ben | Author |");
+    let with_row = add_table_row(&doc, 0);
+    assert_eq!(
+        with_row.blocks[0],
+        Block::Table {
+            headers: vec!["Name".into(), "Role".into()],
+            rows: vec![
+                vec!["Ben".into(), "Author".into()],
+                vec![String::new(), String::new()],
+            ],
+        }
+    );
+
+    let with_col = add_table_column(&with_row, 0, "Notes");
+    assert_eq!(
+        with_col.blocks[0],
+        Block::Table {
+            headers: vec!["Name".into(), "Role".into(), "Notes".into()],
+            rows: vec![
+                vec!["Ben".into(), "Author".into(), String::new()],
+                vec![String::new(), String::new(), String::new()],
+            ],
+        }
+    );
 }

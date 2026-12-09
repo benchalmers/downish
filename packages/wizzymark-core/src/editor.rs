@@ -455,6 +455,54 @@ pub fn exit_block_below(doc: &Document, index: usize) -> (Document, usize) {
     (Document { blocks }, next_idx)
 }
 
+pub fn add_table_row(doc: &Document, index: usize) -> Document {
+    let blocks = doc
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| match (i == index, b) {
+            (true, Block::Table { headers, rows }) => {
+                let mut next_rows = rows.clone();
+                next_rows.push(vec![String::new(); headers.len().max(1)]);
+                Block::Table {
+                    headers: headers.clone(),
+                    rows: next_rows,
+                }
+            }
+            _ => b.clone(),
+        })
+        .collect();
+    Document { blocks }
+}
+
+pub fn add_table_column(doc: &Document, index: usize, header: &str) -> Document {
+    let blocks = doc
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| match (i == index, b) {
+            (true, Block::Table { headers, rows }) => {
+                let mut next_headers = headers.clone();
+                next_headers.push(header.to_string());
+                let next_rows = rows
+                    .iter()
+                    .map(|row| {
+                        let mut r = row.clone();
+                        r.push(String::new());
+                        r
+                    })
+                    .collect();
+                Block::Table {
+                    headers: next_headers,
+                    rows: next_rows,
+                }
+            }
+            _ => b.clone(),
+        })
+        .collect();
+    Document { blocks }
+}
+
 pub fn update_block_text(doc: &Document, index: usize, new_text: String) -> Document {
     let blocks = doc
         .blocks

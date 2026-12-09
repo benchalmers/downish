@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Key, Margin, ScrollArea, TopBottomPanel};
 use wizzymark_core::editor::{BlockKind, convert_block_type, update_block_text};
@@ -27,6 +28,8 @@ pub struct WizzymarkApp {
     theme: ThemeMode,
     show_formatting_bar: bool,
     show_shortcuts_help: bool,
+    scroll_active_tab_pending: bool,
+    saved_flash_until: Option<Instant>,
     pending_focus_block: Option<usize>,
     last_selection: Option<(usize, usize)>,
     find_open: bool,
@@ -70,6 +73,8 @@ impl WizzymarkApp {
             theme,
             show_formatting_bar: false,
             show_shortcuts_help: false,
+            scroll_active_tab_pending: false,
+            saved_flash_until: None,
             pending_focus_block: Some(0),
             last_selection: None,
             find_open: false,
@@ -101,6 +106,7 @@ impl WizzymarkApp {
             Ok(content) => {
                 self.workspace = self.workspace.open_document(path, &content);
                 self.pending_focus_block = Some(0);
+                self.scroll_active_tab_pending = true;
                 self.error_banner = None;
                 self.refresh_search();
             }
@@ -139,6 +145,7 @@ impl WizzymarkApp {
         match fs::write(&path, content) {
             Ok(()) => {
                 self.workspace = self.workspace.mark_active_saved(Some(path));
+                self.saved_flash_until = Some(Instant::now() + Duration::from_millis(1500));
                 self.error_banner = None;
                 true
             }
@@ -229,12 +236,14 @@ impl WizzymarkApp {
         match action {
             ChromeAction::SelectTab(idx) => {
                 self.workspace = self.workspace.select_tab(idx);
+                self.scroll_active_tab_pending = true;
                 self.refresh_search();
             }
             ChromeAction::CloseTab(idx) => self.request_close_tab(idx),
             ChromeAction::NewTab => {
                 self.workspace = self.workspace.new_tab();
                 self.pending_focus_block = Some(0);
+                self.scroll_active_tab_pending = true;
                 self.refresh_search();
             }
             ChromeAction::OpenFile => self.open_file_dialog(),
@@ -338,6 +347,7 @@ impl WizzymarkApp {
                 } else {
                     self.workspace.next_tab()
                 };
+                self.scroll_active_tab_pending = true;
             } else if ctrl && shift && i.key_pressed(Key::Z) {
                 if self.workspace.active_tab().mode == EditorMode::Wysiwyg {
                     self.workspace = self.workspace.redo_active();
@@ -402,10 +412,15 @@ impl eframe::App for WizzymarkApp {
 
         let mut pending_action = None;
 
+        let scroll_tab = self.scroll_active_tab_pending;
+        self.scroll_active_tab_pending = false;
+
         TopBottomPanel::top("tab_bar")
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
-                if let Some(act) = render_tab_bar(ui, &self.workspace, &palette, &self.strings) {
+                if let Some(act) =
+                    render_tab_bar(ui, &self.workspace, scroll_tab, &palette, &self.strings)
+                {
                     pending_action = Some(act);
                 }
                 if self.show_formatting_bar {
@@ -438,6 +453,18 @@ impl eframe::App for WizzymarkApp {
                 }
             });
 
+        let saved_recently = match self.saved_flash_until {
+            Some(until) if Instant::now() < until => {
+                ctx.request_repaint_after(Duration::from_millis(200));
+                true
+            }
+            Some(_) => {
+                self.saved_flash_until = None;
+                false
+            }
+            None => false,
+        };
+
         TopBottomPanel::bottom("status_bar")
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
@@ -447,6 +474,7 @@ impl eframe::App for WizzymarkApp {
                     ui,
                     stats,
                     tab.is_dirty(),
+                    saved_recently,
                     tab.mode,
                     self.theme,
                     self.show_formatting_bar,

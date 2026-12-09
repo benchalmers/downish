@@ -42,6 +42,7 @@ pub enum UnsavedDecision {
 pub fn render_tab_bar(
     ui: &mut egui::Ui,
     workspace: &TabWorkspace,
+    scroll_active_into_view: bool,
     palette: &ThemePalette,
     strings: &Strings,
 ) -> Option<ChromeAction> {
@@ -153,6 +154,9 @@ pub fn render_tab_bar(
                                             });
                                         });
                                         if is_active {
+                                            if scroll_active_into_view {
+                                                resp.response.scroll_to_me(None);
+                                            }
                                             let r = resp.response.rect;
                                             ui.painter().line_segment(
                                                 [
@@ -406,6 +410,7 @@ pub fn render_status_bar(
     ui: &mut egui::Ui,
     stats: DocumentStats,
     is_dirty: bool,
+    saved_recently: bool,
     mode: EditorMode,
     theme: ThemeMode,
     toolbar_visible: bool,
@@ -527,6 +532,8 @@ pub fn render_status_bar(
 
                     let (state_text, state_color) = if is_dirty {
                         (&strings.status_unsaved, palette.dirty_dot)
+                    } else if saved_recently {
+                        (&strings.status_saved, palette.accent)
                     } else {
                         (&strings.status_saved, palette.text_muted)
                     };
