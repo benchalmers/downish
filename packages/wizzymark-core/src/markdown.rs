@@ -22,6 +22,9 @@ pub struct DocumentStats {
     pub chars: usize,
     pub lines: usize,
     pub blocks: usize,
+    pub reading_minutes: usize,
+    pub tasks_done: usize,
+    pub tasks_total: usize,
 }
 
 impl Block {
@@ -70,11 +73,21 @@ impl Document {
         } else {
             serialized.lines().count()
         };
+        let (tasks_done, tasks_total) = self.blocks.iter().fold((0usize, 0usize), |(done, total), b| {
+            match b {
+                Block::TaskItem { checked, .. } => (done + usize::from(*checked), total + 1),
+                _ => (done, total),
+            }
+        });
+        let reading_minutes = if words == 0 { 0 } else { words.div_ceil(220) };
         DocumentStats {
             words,
             chars,
             lines,
             blocks: self.blocks.len(),
+            reading_minutes,
+            tasks_done,
+            tasks_total,
         }
     }
 }

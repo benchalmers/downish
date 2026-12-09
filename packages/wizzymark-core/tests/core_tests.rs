@@ -8,7 +8,7 @@ use wizzymark_core::editor::{
 use wizzymark_core::history::History;
 use wizzymark_core::inline::{
     InlineSpan, SegmentStyle, display_char_idx_to_raw_char_idx, insert_markdown_link, parse_inline,
-    toggle_inline_wrap, tokenize_inline_segments,
+    smart_paste_url, toggle_inline_wrap, tokenize_inline_segments,
 };
 use wizzymark_core::markdown::{Block, Document, parse_markdown, serialize_markdown};
 use wizzymark_core::recovery::{
@@ -884,4 +884,29 @@ fn toggle_inline_wrap_empty_selection_places_cursor_inside_and_toggles_cleanly_b
     let (twice_mid, sm2, em2) = toggle_inline_wrap(&once_mid, sm1, em1, "**");
     assert_eq!(twice_mid, "hello world");
     assert_eq!((sm2, em2), (5, 5));
+}
+
+#[test]
+fn smart_paste_url_wraps_selection_and_ignores_non_urls_or_empty_selection() {
+    let (res, s, e) = smart_paste_url("check Rust docs", 6, 10, "https://rust-lang.org")
+        .expect("should wrap selected text with pasted URL");
+    assert_eq!(res, "check [Rust](https://rust-lang.org) docs");
+    assert_eq!((s, e), (7, 11));
+
+    // Empty selection -> None (normal paste should run)
+    assert!(smart_paste_url("check Rust", 5, 5, "https://rust-lang.org").is_none());
+
+    // Non-URL text -> None (normal paste should run)
+    assert!(smart_paste_url("check Rust", 6, 10, "not a url").is_none());
+}
+
+#[test]
+fn document_stats_tracks_task_progress_and_reading_time() {
+    let md = "# Plan\n\n- [x] Build core\n- [x] Polish UI\n- [ ] Celebrate\n\n";
+    let body = "word ".repeat(260);
+    let doc = parse_markdown(&format!("{md}{body}"));
+    let stats = doc.stats();
+    assert_eq!(stats.tasks_done, 2);
+    assert_eq!(stats.tasks_total, 3);
+    assert_eq!(stats.reading_minutes, 2);
 }

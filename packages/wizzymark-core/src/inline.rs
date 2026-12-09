@@ -279,3 +279,26 @@ pub fn insert_markdown_link(
     let new_end = new_start + label.len();
     (out, new_start, new_end)
 }
+
+pub fn smart_paste_url(
+    text: &str,
+    start: usize,
+    end: usize,
+    pasted: &str,
+) -> Option<(String, usize, usize)> {
+    let trimmed = pasted.trim();
+    if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
+        return None;
+    }
+    let is_http_url = trimmed.starts_with("https://") || trimmed.starts_with("http://");
+    if !is_http_url {
+        return None;
+    }
+    let (raw_start, raw_end) = if start <= end { (start, end) } else { (end, start) };
+    let s = clamp_char_boundary(text, raw_start);
+    let e = clamp_char_boundary(text, raw_end);
+    if s == e {
+        return None;
+    }
+    Some(insert_markdown_link(text, s, e, trimmed))
+}

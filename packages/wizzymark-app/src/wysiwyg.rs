@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use eframe::egui::{
     self, Align, CornerRadius, FontFamily, FontId, Frame, Id, Key, Margin, RichText, Stroke,
     TextEdit, TextFormat, Vec2,
@@ -46,11 +48,13 @@ impl WysiwygOutput {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_inline_display_job(
     text: &str,
     base_size: f32,
     bold_base: bool,
     italic_base: bool,
+    dim_strikethrough: bool,
     palette: &ThemePalette,
     search_query: &str,
 ) -> LayoutJob {
@@ -63,6 +67,16 @@ fn build_inline_display_job(
         (false, true) => font_family_italic(),
         (false, false) => FontFamily::Proportional,
     };
+    let text_color = if dim_strikethrough {
+        palette.text_muted
+    } else {
+        palette.text_primary
+    };
+    let strike = if dim_strikethrough {
+        Stroke::new(1.1, palette.text_muted)
+    } else {
+        Stroke::NONE
+    };
 
     for span in spans {
         let (content, fmt) = match span {
@@ -70,7 +84,8 @@ fn build_inline_display_job(
                 s,
                 TextFormat {
                     font_id: FontId::new(base_size, base_family.clone()),
-                    color: palette.text_primary,
+                    color: text_color,
+                    strikethrough: strike,
                     ..Default::default()
                 },
             ),
@@ -85,7 +100,8 @@ fn build_inline_display_job(
                             font_family_bold()
                         },
                     ),
-                    color: palette.text_primary,
+                    color: text_color,
+                    strikethrough: strike,
                     ..Default::default()
                 },
             ),
@@ -100,7 +116,8 @@ fn build_inline_display_job(
                             font_family_italic()
                         },
                     ),
-                    color: palette.text_primary,
+                    color: text_color,
+                    strikethrough: strike,
                     ..Default::default()
                 },
             ),
@@ -108,7 +125,8 @@ fn build_inline_display_job(
                 s,
                 TextFormat {
                     font_id: FontId::new(base_size, font_family_bold_italic()),
-                    color: palette.text_primary,
+                    color: text_color,
+                    strikethrough: strike,
                     ..Default::default()
                 },
             ),
@@ -116,8 +134,13 @@ fn build_inline_display_job(
                 s,
                 TextFormat {
                     font_id: FontId::new((base_size - 1.5).max(12.5), FontFamily::Monospace),
-                    color: palette.text_code,
+                    color: if dim_strikethrough {
+                        palette.text_muted
+                    } else {
+                        palette.text_code
+                    },
                     background: palette.bg_inline_code,
+                    strikethrough: strike,
                     ..Default::default()
                 },
             ),
@@ -134,8 +157,13 @@ fn build_inline_display_job(
                 label,
                 TextFormat {
                     font_id: FontId::new(base_size, base_family.clone()),
-                    color: palette.accent,
+                    color: if dim_strikethrough {
+                        palette.text_muted
+                    } else {
+                        palette.accent
+                    },
                     underline: Stroke::new(1.0, palette.accent),
+                    strikethrough: strike,
                     ..Default::default()
                 },
             ),
@@ -349,13 +377,22 @@ fn render_unfocused_rich_label(
     base_size: f32,
     bold_base: bool,
     italic_base: bool,
+    dim_strikethrough: bool,
     idx: usize,
     palette: &ThemePalette,
     strings: &Strings,
     search_query: &str,
     out: &mut WysiwygOutput,
 ) {
-    let mut job = build_inline_display_job(text, base_size, bold_base, italic_base, palette, search_query);
+    let mut job = build_inline_display_job(
+        text,
+        base_size,
+        bold_base,
+        italic_base,
+        dim_strikethrough,
+        palette,
+        search_query,
+    );
     job.wrap.max_width = ui.available_width();
     let galley = ui.fonts(|f| f.layout_job(job));
     let resp = ui.add(egui::Label::new(galley.clone()).sense(egui::Sense::click()));
@@ -523,6 +560,7 @@ pub fn render_wysiwyg_document(
                         size,
                         true,
                         false,
+                        false,
                         idx,
                         palette,
                         strings,
@@ -584,6 +622,7 @@ pub fn render_wysiwyg_document(
                         15.5,
                         false,
                         false,
+                        false,
                         idx,
                         palette,
                         strings,
@@ -628,6 +667,7 @@ pub fn render_wysiwyg_document(
                             ui,
                             text,
                             15.5,
+                            false,
                             false,
                             false,
                             idx,
@@ -685,6 +725,7 @@ pub fn render_wysiwyg_document(
                             15.5,
                             false,
                             false,
+                            false,
                             idx,
                             palette,
                             strings,
@@ -740,6 +781,7 @@ pub fn render_wysiwyg_document(
                             15.5,
                             false,
                             false,
+                            *checked,
                             idx,
                             palette,
                             strings,
@@ -792,6 +834,7 @@ pub fn render_wysiwyg_document(
                                 15.5,
                                 false,
                                 true,
+                                false,
                                 idx,
                                 palette,
                                 strings,
@@ -811,14 +854,54 @@ pub fn render_wysiwyg_document(
                 );
             }
             Block::CodeBlock { language, code } => {
+                let copy_key = Id::new(("wizzymark_code_copied", tab_id, idx));
+                let copied_until: Option<Instant> =
+                    ui.ctx().data(|d| d.get_temp::<Instant>(copy_key));
+                let just_copied = match copied_until {
+                    Some(until) if Instant::now() < until => {
+                        ui.ctx().request_repaint_after(Duration::from_millis(200));
+                        true
+                    }
+                    _ => false,
+                };
+
                 Frame::NONE
                     .fill(palette.bg_code)
                     .stroke(Stroke::new(1.0, palette.border))
                     .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
+                        let card_hovered = ui.rect_contains_pointer(ui.max_rect());
                         ui.horizontal(|ui| {
                             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                if just_copied || card_hovered || is_active {
+                                    let (copy_lbl, copy_color) = if just_copied {
+                                        (&strings.code_copied, palette.success)
+                                    } else {
+                                        (&strings.code_copy, palette.text_muted)
+                                    };
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new(copy_lbl)
+                                                    .size(11.0)
+                                                    .color(copy_color),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .on_hover_text(&strings.code_copy_tooltip)
+                                        .clicked()
+                                    {
+                                        ui.ctx().copy_text(code.clone());
+                                        ui.ctx().data_mut(|d| {
+                                            d.insert_temp(
+                                                copy_key,
+                                                Instant::now() + Duration::from_millis(1500),
+                                            );
+                                        });
+                                    }
+                                    ui.add_space(6.0);
+                                }
                                 let mut lang = language.clone();
                                 let lang_width = ((lang.len().max(4) as f32) * 7.5).clamp(36.0, 96.0);
                                 let lang_edit = TextEdit::singleline(&mut lang)

@@ -6,7 +6,7 @@ use eframe::egui::{self, Key, Margin, Modifiers, ScrollArea, TopBottomPanel};
 use wizzymark_core::editor::{
     BlockKind, convert_block_type, toggle_inline_wrap_across_blocks, update_block_text,
 };
-use wizzymark_core::inline::{insert_markdown_link, toggle_inline_wrap};
+use wizzymark_core::inline::{insert_markdown_link, smart_paste_url, toggle_inline_wrap};
 use wizzymark_core::recovery::{
     capture_recovery, deserialize_recovery, restore_workspace, serialize_recovery,
 };
@@ -498,6 +498,52 @@ impl WizzymarkApp {
         None
     }
 
+    fn handle_smart_url_paste(&mut self, ctx: &egui::Context) {
+        let tab = self.workspace.active_tab();
+        if tab.mode != EditorMode::Wysiwyg {
+            return;
+        }
+        let tab_id = tab.id;
+        let idx = tab.active_block;
+        let Some(block) = tab.document.blocks.get(idx) else {
+            return;
+        };
+        let text = block.plain_text();
+        let Some((start, end)) = self.live_block_selection(ctx, tab_id, idx, &text) else {
+            return;
+        };
+        if start == end {
+            return;
+        }
+
+        let mut pasted_url = None;
+        ctx.input_mut(|i| {
+            let mut match_idx = None;
+            for (ev_idx, ev) in i.events.iter().enumerate() {
+                if let egui::Event::Paste(s) = ev {
+                    if let Some(result) = smart_paste_url(&text, start, end, s) {
+                        pasted_url = Some(result);
+                        match_idx = Some(ev_idx);
+                        break;
+                    }
+                }
+            }
+            if let Some(ev_idx) = match_idx {
+                i.events.remove(ev_idx);
+            }
+        });
+
+        if let Some((updated, new_s, new_e)) = pasted_url {
+            let s_char = updated[..new_s].chars().count();
+            let e_char = updated[..new_e].chars().count();
+            let doc = update_block_text(&self.workspace.active_tab().document, idx, updated);
+            self.workspace = self.workspace.update_active_document(doc, true);
+            self.mark_recovery_needed();
+            self.last_selection = Some((new_s, new_e));
+            self.pending_focus_block = Some((idx, Some((s_char, e_char))));
+        }
+    }
+
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -525,6 +571,7 @@ impl eframe::App for WizzymarkApp {
         }
 
         self.flush_recovery_if_due(ctx);
+        self.handle_smart_url_paste(ctx);
         let deferred_format = self.handle_shortcuts(ctx);
         self.handle_dropped_files(ctx);
 
@@ -626,7 +673,8 @@ impl eframe::App for WizzymarkApp {
                     .inner_margin(Margin::symmetric(0, 8)),
             )
             .show(ctx, |ui| {
-                ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let panel_rect = ui.max_rect();
+                let scroll_out = ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     let max_doc_width = 760.0_f32;
                     let side_pad = ((ui.available_width() - max_doc_width) * 0.5).max(28.0);
                     ui.add_space(12.0);
@@ -699,6 +747,22 @@ impl eframe::App for WizzymarkApp {
                         });
                     });
                 });
+
+                let max_scroll = scroll_out.content_size.y - scroll_out.inner_rect.height();
+                if max_scroll > 40.0 {
+                    let ratio = (scroll_out.state.offset.y / max_scroll).clamp(0.0, 1.0);
+                    if ratio > 0.005 {
+                        let bar_rect = egui::Rect::from_min_max(
+                            egui::pos2(panel_rect.left(), panel_rect.top() - 8.0),
+                            egui::pos2(
+                                panel_rect.left() + panel_rect.width() * ratio,
+                                panel_rect.top() - 6.0,
+                            ),
+                        );
+                        ui.painter()
+                            .rect_filled(bar_rect, 0.0, palette.accent.linear_multiply(0.75));
+                    }
+                }
             });
 
         if let Some(action) = pending_action.or(deferred_format) {

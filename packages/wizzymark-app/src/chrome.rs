@@ -452,14 +452,38 @@ pub fn render_status_bar(
                 let lines = stats.lines.to_string();
                 let blocks = stats.blocks.to_string();
 
-                let summary = format!(
+                let mut summary = format!(
                     "{}  ·  {}  ·  {}  ·  {}",
                     Strings::format_template(&strings.status_words, &[("count", &words)]),
                     Strings::format_template(&strings.status_chars, &[("count", &chars)]),
                     Strings::format_template(&strings.status_lines, &[("count", &lines)]),
                     Strings::format_template(&strings.status_blocks, &[("count", &blocks)]),
                 );
+                if stats.words >= 150 {
+                    let mins = stats.reading_minutes.to_string();
+                    summary.push_str(&format!(
+                        "  ·  {}",
+                        Strings::format_template(&strings.status_read_time, &[("mins", &mins)])
+                    ));
+                }
                 ui.label(RichText::new(summary).size(11.5).color(palette.text_muted));
+
+                if stats.tasks_total > 0 {
+                    ui.separator();
+                    let done = stats.tasks_done.to_string();
+                    let total = stats.tasks_total.to_string();
+                    let all_done = stats.tasks_done == stats.tasks_total;
+                    let task_text = Strings::format_template(
+                        &strings.status_tasks,
+                        &[("done", &done), ("total", &total)],
+                    );
+                    let task_color = if all_done {
+                        palette.success
+                    } else {
+                        palette.text_muted
+                    };
+                    ui.label(RichText::new(task_text).size(11.5).color(task_color));
+                }
 
                 if let Some(err) = error_banner {
                     ui.separator();

@@ -105,6 +105,7 @@ pub struct ThemePalette {
     pub quote_bar: Color32,
     pub border: Color32,
     pub dirty_dot: Color32,
+    pub success: Color32,
     pub error_text: Color32,
 }
 
@@ -134,6 +135,7 @@ impl ThemeMode {
                 quote_bar: Color32::from_rgb(148, 163, 184),
                 border: Color32::from_rgb(218, 222, 230),
                 dirty_dot: Color32::from_rgb(234, 88, 12),
+                success: Color32::from_rgb(22, 163, 74),
                 error_text: Color32::from_rgb(200, 40, 40),
             },
             ThemeMode::Dark => ThemePalette {
@@ -152,6 +154,7 @@ impl ThemeMode {
                 quote_bar: Color32::from_rgb(96, 115, 145),
                 border: Color32::from_rgb(48, 52, 63),
                 dirty_dot: Color32::from_rgb(251, 146, 60),
+                success: Color32::from_rgb(74, 222, 128),
                 error_text: Color32::from_rgb(248, 113, 113),
             },
         }
