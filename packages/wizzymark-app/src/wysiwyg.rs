@@ -106,7 +106,7 @@ fn build_inline_display_job(
                 s,
                 TextFormat {
                     font_id: FontId::new((base_size - 1.5).max(12.5), FontFamily::Monospace),
-                    color: palette.accent,
+                    color: palette.text_code,
                     background: palette.bg_inline_code,
                     ..Default::default()
                 },
@@ -221,7 +221,7 @@ fn build_inline_edit_job(
             },
             SegmentStyle::Code => TextFormat {
                 font_id: FontId::new((base_size - 1.5).max(12.5), FontFamily::Monospace),
-                color: palette.accent,
+                color: palette.text_code,
                 background: palette.bg_inline_code,
                 ..Default::default()
             },
@@ -362,13 +362,17 @@ pub fn render_wysiwyg_document(
         let should_focus = pending_focus == Some(idx);
         let is_search_target = highlighted_block == Some(idx);
 
+        let v_margin = match block {
+            Block::BulletItem { .. } | Block::OrderedItem { .. } | Block::TaskItem { .. } => 2,
+            _ => 5,
+        };
         let block_frame = if is_search_target {
             Frame::NONE
                 .fill(palette.bg_search_hit.linear_multiply(0.25))
                 .corner_radius(CornerRadius::same(4))
-                .inner_margin(Margin::symmetric(4, 2))
+                .inner_margin(Margin::symmetric(4, v_margin))
         } else {
-            Frame::NONE.inner_margin(Margin::symmetric(0, 2))
+            Frame::NONE.inner_margin(Margin::symmetric(0, v_margin))
         };
 
         let block_resp = block_frame.show(ui, |ui| match block {
@@ -684,9 +688,11 @@ pub fn render_wysiwyg_document(
                         ui.horizontal(|ui| {
                             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                                 let mut lang = language.clone();
+                                let lang_width = ((lang.len().max(4) as f32) * 7.5).clamp(36.0, 96.0);
                                 let lang_edit = TextEdit::singleline(&mut lang)
                                     .frame(false)
-                                    .desired_width(80.0)
+                                    .horizontal_align(Align::Max)
+                                    .desired_width(lang_width)
                                     .hint_text(
                                         RichText::new(&strings.placeholder_code_lang)
                                             .size(11.5)

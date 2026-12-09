@@ -13,6 +13,7 @@ use crate::chrome::{
     ChromeAction, UnsavedDecision, render_find_bar, render_formatting_bar, render_shortcuts_modal,
     render_status_bar, render_tab_bar, render_unsaved_dialog,
 };
+use crate::prefs;
 use crate::theme::{ThemeMode, install_native_fonts};
 use crate::wysiwyg::{render_source_editor, render_wysiwyg_document};
 
@@ -44,9 +45,13 @@ pub struct WizzymarkApp {
 }
 
 impl WizzymarkApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, initial_files: Vec<PathBuf>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        initial_files: Vec<PathBuf>,
+        initial_theme: ThemeMode,
+    ) -> Self {
         let strings = Strings::load_default();
-        let theme = ThemeMode::Dark;
+        let theme = initial_theme;
         install_native_fonts(&cc.egui_ctx);
         theme.apply(&cc.egui_ctx);
 
@@ -259,6 +264,7 @@ impl WizzymarkApp {
             ChromeAction::ToggleTheme => {
                 self.theme = self.theme.toggle();
                 self.theme.apply(ctx);
+                prefs::save_theme(self.theme);
             }
             ChromeAction::ToggleToolbar => {
                 self.show_formatting_bar = !self.show_formatting_bar;

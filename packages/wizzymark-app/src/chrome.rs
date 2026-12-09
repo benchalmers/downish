@@ -191,22 +191,44 @@ pub fn render_tab_bar(
                 );
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
                     if ui
-                        .button(RichText::new(&strings.save_as).size(12.0))
+                        .add(
+                            Button::new(
+                                RichText::new(&strings.save_as)
+                                    .size(12.0)
+                                    .color(palette.text_muted),
+                            )
+                            .frame(false),
+                        )
                         .on_hover_text(&strings.save_as_tooltip)
                         .clicked()
                     {
                         action = Some(ChromeAction::SaveFileAs);
                     }
                     if ui
-                        .button(RichText::new(&strings.save_file).size(12.0))
+                        .add(
+                            Button::new(
+                                RichText::new(&strings.save_file)
+                                    .size(12.0)
+                                    .color(palette.text_muted),
+                            )
+                            .frame(false),
+                        )
                         .on_hover_text(&strings.save_file_tooltip)
                         .clicked()
                     {
                         action = Some(ChromeAction::SaveFile);
                     }
                     if ui
-                        .button(RichText::new(&strings.open_file).size(12.0))
+                        .add(
+                            Button::new(
+                                RichText::new(&strings.open_file)
+                                    .size(12.0)
+                                    .color(palette.text_muted),
+                            )
+                            .frame(false),
+                        )
                         .on_hover_text(&strings.open_file_tooltip)
                         .clicked()
                     {
