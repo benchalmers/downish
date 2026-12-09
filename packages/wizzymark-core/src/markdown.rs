@@ -62,7 +62,7 @@ impl Document {
 
     pub fn stats(&self) -> DocumentStats {
         let serialized = serialize_markdown(self);
-        let words = self
+        let words: usize = self
             .blocks
             .iter()
             .map(|b| b.plain_text().split_whitespace().count())
