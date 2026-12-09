@@ -26,3 +26,7 @@ The release binary is emitted at `target/release/downish.exe` using LTO, symbol 
 
 - All core features follow TDD (failing tests written before implementation).
 - Core library coverage target is **> 85%** across all modules in `packages/downish-core`.
+
+## Automated Releases (GitHub Actions)
+
+Pushing (or updating) any `v*` version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) triggers `.github/workflows/release.yml`, which runs the full test suite, builds `downish.exe` with the embedded feather icon, generates `downish.exe.sha256`, and creates or updates the corresponding GitHub Release.

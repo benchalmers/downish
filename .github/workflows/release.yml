@@ -1,0 +1,62 @@
+name: Release Downish
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Windows x64 Release
+    runs-on: windows-latest
+    shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust GNU toolchain and llvm-tools
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup component add llvm-tools --toolchain stable-x86_64-pc-windows-gnu
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run test suite
+        run: .\scripts\build.ps1 test
+
+      - name: Build release binary with embedded icon
+        run: .\scripts\build.ps1 release
+
+      - name: Generate SHA-256 checksum
+        run: |
+          $hash = (Get-FileHash "target\release\downish.exe" -Algorithm SHA256).Hash.ToLower()
+          "$hash  downish.exe" | Set-Content -Encoding ascii "target\release\downish.exe.sha256"
+
+      - name: Publish or update GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $assets = @("target\release\downish.exe", "target\release\downish.exe.sha256")
+          $exists = $true
+          try {
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -ne 0) { $exists = $false }
+          } catch {
+            $exists = $false
+          }
+
+          if ($exists) {
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets `
+              --title "Downish $tag" `
+              --generate-notes
+          }
