@@ -431,6 +431,30 @@ pub fn convert_block_type(doc: &Document, index: usize, target: BlockKind) -> Do
     Document { blocks }
 }
 
+pub fn ensure_trailing_paragraph(doc: &Document) -> (Document, usize) {
+    if let Some(Block::Paragraph { .. }) = doc.blocks.last() {
+        return (doc.clone(), doc.blocks.len() - 1);
+    }
+    let mut blocks = doc.blocks.clone();
+    blocks.push(Block::Paragraph {
+        text: String::new(),
+    });
+    let last_idx = blocks.len() - 1;
+    (Document { blocks }, last_idx)
+}
+
+pub fn exit_block_below(doc: &Document, index: usize) -> (Document, usize) {
+    if index + 1 < doc.blocks.len() {
+        return (doc.clone(), index + 1);
+    }
+    let mut blocks = doc.blocks.clone();
+    blocks.push(Block::Paragraph {
+        text: String::new(),
+    });
+    let next_idx = blocks.len() - 1;
+    (Document { blocks }, next_idx)
+}
+
 pub fn update_block_text(doc: &Document, index: usize, new_text: String) -> Document {
     let blocks = doc
         .blocks

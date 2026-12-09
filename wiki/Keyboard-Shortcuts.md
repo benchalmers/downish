@@ -37,5 +37,6 @@
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Convert block to Heading 1 / 2 / 3 |
 | `Ctrl+0` | Convert block to Paragraph |
 | `Enter` | Split block, continue list/task, or exit empty list item |
+| `Ctrl+Enter` | Exit code block (or horizontal rule) and create/focus paragraph below |
 | `Backspace` (at start of block) | Demote heading/list/quote to paragraph, or merge with previous block |
 | `ArrowUp` / `ArrowDown` | Navigate seamlessly across adjacent blocks |

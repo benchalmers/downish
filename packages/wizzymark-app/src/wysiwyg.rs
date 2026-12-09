@@ -3,7 +3,8 @@ use eframe::egui::{
     TextEdit, TextFormat, Vec2, text::LayoutJob,
 };
 use wizzymark_core::editor::{
-    detect_block_shortcut, merge_with_previous, split_block, toggle_task, update_block_text,
+    detect_block_shortcut, ensure_trailing_paragraph, exit_block_below, merge_with_previous,
+    split_block, toggle_task, update_block_text,
 };
 use wizzymark_core::inline::{InlineSpan, SegmentStyle, parse_inline, tokenize_inline_segments};
 use wizzymark_core::markdown::{Block, Document};
@@ -268,7 +269,8 @@ pub fn render_wysiwyg_document(
     active_match: Option<usize>,
 ) -> WysiwygOutput {
     let mut out = WysiwygOutput::none();
-    let enter_pressed = ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
+    let enter_pressed = ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift && !i.modifiers.command);
+    let ctrl_enter_pressed = ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command);
     let backspace_pressed = ui.input(|i| i.key_pressed(Key::Backspace));
     let up_pressed = ui.input(|i| i.key_pressed(Key::ArrowUp));
     let down_pressed = ui.input(|i| i.key_pressed(Key::ArrowDown));
@@ -612,7 +614,37 @@ pub fn render_wysiwyg_document(
                         if edit_out.response.gained_focus() {
                             out.next_active_block = Some(idx);
                         }
-                        if code_draft != *code {
+                        let cursor_byte = edit_out
+                            .cursor_range
+                            .map(|cr| char_idx_to_byte_idx(&code_draft, cr.primary.ccursor.index))
+                            .unwrap_or(code_draft.len());
+                        if edit_out.response.has_focus() && ctrl_enter_pressed {
+                            let (next_doc, next_idx) = exit_block_below(doc, idx);
+                            if next_doc != *doc {
+                                out.updated_doc = Some(next_doc);
+                                out.record_history = true;
+                            }
+                            out.next_active_block = Some(next_idx);
+                            out.request_focus_block = Some(next_idx);
+                        } else if edit_out.response.has_focus()
+                            && down_pressed
+                            && cursor_byte >= code_draft.len()
+                        {
+                            let (next_doc, next_idx) = exit_block_below(doc, idx);
+                            if next_doc != *doc {
+                                out.updated_doc = Some(next_doc);
+                                out.record_history = true;
+                            }
+                            out.next_active_block = Some(next_idx);
+                            out.request_focus_block = Some(next_idx);
+                        } else if edit_out.response.has_focus()
+                            && up_pressed
+                            && cursor_byte == 0
+                            && idx > 0
+                        {
+                            out.next_active_block = Some(idx - 1);
+                            out.request_focus_block = Some(idx - 1);
+                        } else if code_draft != *code {
                             out.updated_doc = Some(update_block_text(doc, idx, code_draft));
                             out.record_history = true;
                         }
@@ -636,6 +668,14 @@ pub fn render_wysiwyg_document(
                     out.record_history = true;
                     out.next_active_block = Some(target);
                     out.request_focus_block = Some(target);
+                } else if is_active && (enter_pressed || ctrl_enter_pressed) {
+                    let (next_doc, next_idx) = exit_block_below(doc, idx);
+                    if next_doc != *doc {
+                        out.updated_doc = Some(next_doc);
+                        out.record_history = true;
+                    }
+                    out.next_active_block = Some(next_idx);
+                    out.request_focus_block = Some(next_idx);
                 }
                 ui.add_space(6.0);
             }
@@ -673,18 +713,22 @@ pub fn render_wysiwyg_document(
         });
     }
 
-    // Clicking empty space below the last block focuses the last block
+    // Clicking empty space below the last block focuses the trailing paragraph
+    // (creating one if the document ends with a code block, table, or horizontal rule)
     let remaining = ui.available_size();
-    if remaining.y > 40.0 {
-        let (_, resp) = ui.allocate_exact_size(
-            Vec2::new(remaining.x.max(100.0), remaining.y.max(80.0)),
-            egui::Sense::click(),
-        );
-        if resp.clicked() {
-            let last = doc.blocks.len().saturating_sub(1);
-            out.next_active_block = Some(last);
-            out.request_focus_block = Some(last);
+    let click_height = remaining.y.max(120.0);
+    let (_, resp) = ui.allocate_exact_size(
+        Vec2::new(remaining.x.max(100.0), click_height),
+        egui::Sense::click(),
+    );
+    if resp.clicked() {
+        let (next_doc, target_idx) = ensure_trailing_paragraph(doc);
+        if next_doc != *doc {
+            out.updated_doc = Some(next_doc);
+            out.record_history = true;
         }
+        out.next_active_block = Some(target_idx);
+        out.request_focus_block = Some(target_idx);
     }
 
     out

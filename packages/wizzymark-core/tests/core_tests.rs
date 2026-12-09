@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use wizzymark_core::editor::{
-    BlockKind, convert_block_type, detect_block_shortcut, merge_with_previous, split_block,
-    toggle_task, update_block_text,
+    BlockKind, convert_block_type, detect_block_shortcut, ensure_trailing_paragraph,
+    exit_block_below, merge_with_previous, split_block, toggle_task, update_block_text,
 };
 use wizzymark_core::history::History;
 use wizzymark_core::inline::{
@@ -652,4 +652,52 @@ fn search_and_tabs_handle_empty_and_boundary_cases() {
     // Undo/redo on empty history is a safe no-op
     assert_eq!(ws.undo_active(), ws);
     assert_eq!(ws.redo_active(), ws);
+}
+
+#[test]
+fn ensure_trailing_paragraph_appends_paragraph_after_code_block_or_hr() {
+    let code_at_end = Document {
+        blocks: vec![Block::CodeBlock {
+            language: "rust".into(),
+            code: "fn main() {}".into(),
+        }],
+    };
+    let (with_para, focus_idx) = ensure_trailing_paragraph(&code_at_end);
+    assert_eq!(focus_idx, 1);
+    assert_eq!(with_para.blocks.len(), 2);
+    assert_eq!(
+        with_para.blocks[1],
+        Block::Paragraph {
+            text: String::new()
+        }
+    );
+
+    // Calling again when last block is already a paragraph does not duplicate it
+    let (unchanged, focus_idx2) = ensure_trailing_paragraph(&with_para);
+    assert_eq!(focus_idx2, 1);
+    assert_eq!(unchanged.blocks.len(), 2);
+}
+
+#[test]
+fn exit_block_below_creates_paragraph_at_end_or_moves_to_next() {
+    let code_at_end = Document {
+        blocks: vec![Block::CodeBlock {
+            language: "rust".into(),
+            code: "let x = 1;".into(),
+        }],
+    };
+    let (next_doc, idx) = exit_block_below(&code_at_end, 0);
+    assert_eq!(idx, 1);
+    assert_eq!(next_doc.blocks.len(), 2);
+    assert_eq!(
+        next_doc.blocks[1],
+        Block::Paragraph {
+            text: String::new()
+        }
+    );
+
+    // When a block already exists below, moves focus to it without inserting
+    let (moved_doc, moved_idx) = exit_block_below(&next_doc, 0);
+    assert_eq!(moved_idx, 1);
+    assert_eq!(moved_doc.blocks.len(), 2);
 }
