@@ -1,0 +1,845 @@
+use eframe::egui::{
+    self, Align, CornerRadius, FontFamily, FontId, Frame, Id, Key, Margin, RichText, Stroke,
+    TextEdit, TextFormat, Vec2, text::LayoutJob,
+};
+use wizzymark_core::editor::{
+    detect_block_shortcut, merge_with_previous, split_block, toggle_task, update_block_text,
+};
+use wizzymark_core::inline::{InlineSpan, SegmentStyle, parse_inline, tokenize_inline_segments};
+use wizzymark_core::markdown::{Block, Document};
+use wizzymark_core::search::SearchMatch;
+use wizzymark_core::strings::Strings;
+
+use crate::theme::{ThemePalette, heading_font_size};
+
+pub struct WysiwygOutput {
+    pub updated_doc: Option<Document>,
+    pub record_history: bool,
+    pub next_active_block: Option<usize>,
+    pub request_focus_block: Option<usize>,
+    pub selection_range: Option<(usize, usize)>,
+}
+
+impl WysiwygOutput {
+    fn none() -> Self {
+        Self {
+            updated_doc: None,
+            record_history: false,
+            next_active_block: None,
+            request_focus_block: None,
+            selection_range: None,
+        }
+    }
+}
+
+fn build_inline_display_job(
+    text: &str,
+    base_size: f32,
+    italic_base: bool,
+    palette: &ThemePalette,
+    search_query: &str,
+) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    let spans = parse_inline(text);
+    let query_lower = search_query.to_lowercase();
+
+    for span in spans {
+        let (content, fmt) = match span {
+            InlineSpan::Text(s) => (
+                s,
+                TextFormat {
+                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    color: palette.text_primary,
+                    italics: italic_base,
+                    ..Default::default()
+                },
+            ),
+            InlineSpan::Bold(s) => (
+                s,
+                TextFormat {
+                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    color: palette.text_primary,
+                    italics: italic_base,
+                    extra_letter_spacing: 0.3,
+                    ..Default::default()
+                },
+            ),
+            InlineSpan::Italic(s) => (
+                s,
+                TextFormat {
+                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    color: palette.text_primary,
+                    italics: true,
+                    ..Default::default()
+                },
+            ),
+            InlineSpan::BoldItalic(s) => (
+                s,
+                TextFormat {
+                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    color: palette.text_primary,
+                    italics: true,
+                    extra_letter_spacing: 0.3,
+                    ..Default::default()
+                },
+            ),
+            InlineSpan::Code(s) => (
+                s,
+                TextFormat {
+                    font_id: FontId::new((base_size - 1.5).max(12.0), FontFamily::Monospace),
+                    color: palette.accent,
+                    background: palette.bg_inline_code,
+                    ..Default::default()
+                },
+            ),
+            InlineSpan::Strikethrough(s) => (
+                s,
+                TextFormat {
+                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    color: palette.text_muted,
+                    strikethrough: Stroke::new(1.2, palette.text_muted),
+                    italics: italic_base,
+                    ..Default::default()
+                },
+            ),
+            InlineSpan::Link { label, .. } => (
+                label,
+                TextFormat {
+                    font_id: FontId::new(base_size, FontFamily::Proportional),
+                    color: palette.accent,
+                    underline: Stroke::new(1.0, palette.accent),
+                    italics: italic_base,
+                    ..Default::default()
+                },
+            ),
+        };
+
+        if !query_lower.is_empty() && content.to_lowercase().contains(&query_lower) {
+            let mut highlighted = fmt.clone();
+            highlighted.background = palette.bg_search_hit;
+            job.append(&content, 0.0, highlighted);
+        } else {
+            job.append(&content, 0.0, fmt);
+        }
+    }
+
+    if job.is_empty() {
+        job.append(
+            " ",
+            0.0,
+            TextFormat {
+                font_id: FontId::new(base_size, FontFamily::Proportional),
+                color: palette.text_muted,
+                ..Default::default()
+            },
+        );
+    }
+    job
+}
+
+fn build_inline_edit_job(
+    text: &str,
+    base_size: f32,
+    italic_base: bool,
+    palette: &ThemePalette,
+    wrap_width: f32,
+) -> LayoutJob {
+    let mut job = LayoutJob {
+        wrap: egui::text::TextWrapping {
+            max_width: wrap_width,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    let segments = tokenize_inline_segments(text);
+    for seg in segments {
+        let slice = &text[seg.range.clone()];
+        let fmt = match seg.style {
+            SegmentStyle::Plain => TextFormat {
+                font_id: FontId::new(base_size, FontFamily::Proportional),
+                color: palette.text_primary,
+                italics: italic_base,
+                ..Default::default()
+            },
+            SegmentStyle::Delimiter => TextFormat {
+                font_id: FontId::new((base_size * 0.85).max(11.0), FontFamily::Monospace),
+                color: palette.text_delimiter,
+                ..Default::default()
+            },
+            SegmentStyle::Bold => TextFormat {
+                font_id: FontId::new(base_size, FontFamily::Proportional),
+                color: palette.text_primary,
+                extra_letter_spacing: 0.35,
+                italics: italic_base,
+                ..Default::default()
+            },
+            SegmentStyle::Italic => TextFormat {
+                font_id: FontId::new(base_size, FontFamily::Proportional),
+                color: palette.text_primary,
+                italics: true,
+                ..Default::default()
+            },
+            SegmentStyle::BoldItalic => TextFormat {
+                font_id: FontId::new(base_size, FontFamily::Proportional),
+                color: palette.text_primary,
+                italics: true,
+                extra_letter_spacing: 0.35,
+                ..Default::default()
+            },
+            SegmentStyle::Code => TextFormat {
+                font_id: FontId::new((base_size - 1.5).max(12.0), FontFamily::Monospace),
+                color: palette.accent,
+                background: palette.bg_inline_code,
+                ..Default::default()
+            },
+            SegmentStyle::Strikethrough => TextFormat {
+                font_id: FontId::new(base_size, FontFamily::Proportional),
+                color: palette.text_muted,
+                strikethrough: Stroke::new(1.2, palette.text_muted),
+                italics: italic_base,
+                ..Default::default()
+            },
+            SegmentStyle::LinkLabel => TextFormat {
+                font_id: FontId::new(base_size, FontFamily::Proportional),
+                color: palette.accent,
+                underline: Stroke::new(1.0, palette.accent),
+                ..Default::default()
+            },
+            SegmentStyle::LinkUrl => TextFormat {
+                font_id: FontId::new((base_size * 0.85).max(11.0), FontFamily::Monospace),
+                color: palette.text_muted,
+                ..Default::default()
+            },
+        };
+        job.append(slice, 0.0, fmt);
+    }
+
+    job
+}
+
+fn block_edit_id(tab_id: u64, block_index: usize) -> Id {
+    Id::new(("wizzymark_block", tab_id, block_index))
+}
+
+fn render_editable_text(
+    ui: &mut egui::Ui,
+    tab_id: u64,
+    block_index: usize,
+    text: &str,
+    base_size: f32,
+    italic_base: bool,
+    hint: &str,
+    palette: &ThemePalette,
+    should_focus: bool,
+) -> (String, egui::text_edit::TextEditOutput) {
+    let mut draft = text.to_string();
+    let palette_copy = *palette;
+    let mut layouter = move |ui: &egui::Ui, buf: &str, wrap_width: f32| {
+        let job = build_inline_edit_job(buf, base_size, italic_base, &palette_copy, wrap_width);
+        ui.fonts(|f| f.layout_job(job))
+    };
+
+    let edit = TextEdit::multiline(&mut draft)
+        .id(block_edit_id(tab_id, block_index))
+        .frame(false)
+        .desired_rows(1)
+        .desired_width(ui.available_width())
+        .hint_text(RichText::new(hint).color(palette.text_muted).size(base_size))
+        .layouter(&mut layouter);
+
+    let output = edit.show(ui);
+    if should_focus {
+        output.response.request_focus();
+    }
+    (draft, output)
+}
+
+pub fn render_wysiwyg_document(
+    ui: &mut egui::Ui,
+    tab_id: u64,
+    doc: &Document,
+    active_block: usize,
+    pending_focus: Option<usize>,
+    palette: &ThemePalette,
+    strings: &Strings,
+    search_query: &str,
+    search_matches: &[SearchMatch],
+    active_match: Option<usize>,
+) -> WysiwygOutput {
+    let mut out = WysiwygOutput::none();
+    let enter_pressed = ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
+    let backspace_pressed = ui.input(|i| i.key_pressed(Key::Backspace));
+    let up_pressed = ui.input(|i| i.key_pressed(Key::ArrowUp));
+    let down_pressed = ui.input(|i| i.key_pressed(Key::ArrowDown));
+
+    let highlighted_block = active_match
+        .and_then(|idx| search_matches.get(idx))
+        .map(|m| m.block_index);
+
+    for (idx, block) in doc.blocks.iter().enumerate() {
+        let is_active = idx == active_block;
+        let should_focus = pending_focus == Some(idx);
+        let is_search_target = highlighted_block == Some(idx);
+
+        let block_frame = if is_search_target {
+            Frame::NONE
+                .fill(palette.bg_search_hit.linear_multiply(0.25))
+                .corner_radius(CornerRadius::same(4))
+                .inner_margin(Margin::symmetric(4, 2))
+        } else {
+            Frame::NONE.inner_margin(Margin::symmetric(0, 2))
+        };
+
+        block_frame.show(ui, |ui| match block {
+            Block::Heading { level, text } => {
+                let size = heading_font_size(*level);
+                ui.add_space(if *level <= 2 { 10.0 } else { 6.0 });
+                if is_active {
+                    let (draft, edit_out) = render_editable_text(
+                        ui,
+                        tab_id,
+                        idx,
+                        text,
+                        size,
+                        false,
+                        &strings.placeholder_heading,
+                        palette,
+                        should_focus,
+                    );
+                    handle_block_edit_events(
+                        doc,
+                        idx,
+                        text,
+                        draft,
+                        &edit_out,
+                        enter_pressed,
+                        backspace_pressed,
+                        up_pressed,
+                        down_pressed,
+                        false,
+                        &mut out,
+                    );
+                } else {
+                    let job = build_inline_display_job(text, size, false, palette, search_query);
+                    let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
+                    if resp.clicked() {
+                        out.next_active_block = Some(idx);
+                        out.request_focus_block = Some(idx);
+                    }
+                }
+                if *level <= 2 {
+                    let rect = ui.available_rect_before_wrap();
+                    ui.painter().line_segment(
+                        [
+                            egui::pos2(rect.left(), rect.top() + 2.0),
+                            egui::pos2(rect.right(), rect.top() + 2.0),
+                        ],
+                        Stroke::new(1.0, palette.border),
+                    );
+                    ui.add_space(4.0);
+                }
+            }
+            Block::Paragraph { text } => {
+                let hint = if doc.blocks.len() == 1 && text.is_empty() {
+                    strings.placeholder_empty_doc.as_str()
+                } else {
+                    ""
+                };
+                if is_active {
+                    let (draft, edit_out) = render_editable_text(
+                        ui,
+                        tab_id,
+                        idx,
+                        text,
+                        15.0,
+                        false,
+                        hint,
+                        palette,
+                        should_focus,
+                    );
+                    handle_block_edit_events(
+                        doc,
+                        idx,
+                        text,
+                        draft,
+                        &edit_out,
+                        enter_pressed,
+                        backspace_pressed,
+                        up_pressed,
+                        down_pressed,
+                        true,
+                        &mut out,
+                    );
+                } else {
+                    let job = build_inline_display_job(text, 15.0, false, palette, search_query);
+                    let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
+                    if resp.clicked() {
+                        out.next_active_block = Some(idx);
+                        out.request_focus_block = Some(idx);
+                    }
+                }
+            }
+            Block::BulletItem { indent, text } => {
+                ui.horizontal(|ui| {
+                    ui.add_space((*indent as f32) * 18.0 + 6.0);
+                    ui.label(RichText::new("•").size(16.0).color(palette.accent));
+                    if is_active {
+                        let (draft, edit_out) = render_editable_text(
+                            ui,
+                            tab_id,
+                            idx,
+                            text,
+                            15.0,
+                            false,
+                            "",
+                            palette,
+                            should_focus,
+                        );
+                        handle_block_edit_events(
+                            doc,
+                            idx,
+                            text,
+                            draft,
+                            &edit_out,
+                            enter_pressed,
+                            backspace_pressed,
+                            up_pressed,
+                            down_pressed,
+                            false,
+                            &mut out,
+                        );
+                    } else {
+                        let job = build_inline_display_job(text, 15.0, false, palette, search_query);
+                        let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
+                        if resp.clicked() {
+                            out.next_active_block = Some(idx);
+                            out.request_focus_block = Some(idx);
+                        }
+                    }
+                });
+            }
+            Block::OrderedItem {
+                indent,
+                number,
+                text,
+            } => {
+                ui.horizontal(|ui| {
+                    ui.add_space((*indent as f32) * 18.0 + 4.0);
+                    ui.label(
+                        RichText::new(format!("{number}."))
+                            .size(14.5)
+                            .color(palette.text_muted),
+                    );
+                    if is_active {
+                        let (draft, edit_out) = render_editable_text(
+                            ui,
+                            tab_id,
+                            idx,
+                            text,
+                            15.0,
+                            false,
+                            "",
+                            palette,
+                            should_focus,
+                        );
+                        handle_block_edit_events(
+                            doc,
+                            idx,
+                            text,
+                            draft,
+                            &edit_out,
+                            enter_pressed,
+                            backspace_pressed,
+                            up_pressed,
+                            down_pressed,
+                            false,
+                            &mut out,
+                        );
+                    } else {
+                        let job = build_inline_display_job(text, 15.0, false, palette, search_query);
+                        let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
+                        if resp.clicked() {
+                            out.next_active_block = Some(idx);
+                            out.request_focus_block = Some(idx);
+                        }
+                    }
+                });
+            }
+            Block::TaskItem {
+                indent,
+                checked,
+                text,
+            } => {
+                ui.horizontal(|ui| {
+                    ui.add_space((*indent as f32) * 18.0 + 4.0);
+                    let mut checked_val = *checked;
+                    if ui.checkbox(&mut checked_val, "").changed() {
+                        out.updated_doc = Some(toggle_task(doc, idx));
+                        out.record_history = true;
+                    }
+                    if is_active {
+                        let (draft, edit_out) = render_editable_text(
+                            ui,
+                            tab_id,
+                            idx,
+                            text,
+                            15.0,
+                            false,
+                            "",
+                            palette,
+                            should_focus,
+                        );
+                        handle_block_edit_events(
+                            doc,
+                            idx,
+                            text,
+                            draft,
+                            &edit_out,
+                            enter_pressed,
+                            backspace_pressed,
+                            up_pressed,
+                            down_pressed,
+                            false,
+                            &mut out,
+                        );
+                    } else {
+                        let job = build_inline_display_job(text, 15.0, false, palette, search_query);
+                        let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
+                        if resp.clicked() {
+                            out.next_active_block = Some(idx);
+                            out.request_focus_block = Some(idx);
+                        }
+                    }
+                });
+            }
+            Block::Blockquote { text } => {
+                let response = Frame::NONE
+                    .inner_margin(Margin {
+                        left: 14,
+                        right: 6,
+                        top: 4,
+                        bottom: 4,
+                    })
+                    .show(ui, |ui| {
+                        if is_active {
+                            let (draft, edit_out) = render_editable_text(
+                                ui,
+                                tab_id,
+                                idx,
+                                text,
+                                15.0,
+                                true,
+                                &strings.placeholder_quote,
+                                palette,
+                                should_focus,
+                            );
+                            handle_block_edit_events(
+                                doc,
+                                idx,
+                                text,
+                                draft,
+                                &edit_out,
+                                enter_pressed,
+                                backspace_pressed,
+                                up_pressed,
+                                down_pressed,
+                                false,
+                                &mut out,
+                            );
+                        } else {
+                            let job =
+                                build_inline_display_job(text, 15.0, true, palette, search_query);
+                            let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
+                            if resp.clicked() {
+                                out.next_active_block = Some(idx);
+                                out.request_focus_block = Some(idx);
+                            }
+                        }
+                    });
+                let rect = response.response.rect;
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_max(
+                        egui::pos2(rect.left() + 2.0, rect.top() + 2.0),
+                        egui::pos2(rect.left() + 5.0, rect.bottom() - 2.0),
+                    ),
+                    CornerRadius::same(2),
+                    palette.quote_bar,
+                );
+            }
+            Block::CodeBlock { language, code } => {
+                Frame::NONE
+                    .fill(palette.bg_code)
+                    .stroke(Stroke::new(1.0, palette.border))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                let mut lang = language.clone();
+                                let lang_edit = TextEdit::singleline(&mut lang)
+                                    .frame(false)
+                                    .desired_width(80.0)
+                                    .hint_text(
+                                        RichText::new(&strings.placeholder_code_lang)
+                                            .size(11.5)
+                                            .color(palette.text_muted),
+                                    )
+                                    .font(FontId::new(11.5, FontFamily::Monospace));
+                                if ui.add(lang_edit).changed() {
+                                    let mut next = doc.clone();
+                                    next.blocks[idx] = Block::CodeBlock {
+                                        language: lang,
+                                        code: code.clone(),
+                                    };
+                                    out.updated_doc = Some(next);
+                                    out.record_history = true;
+                                }
+                            });
+                        });
+
+                        let mut code_draft = code.clone();
+                        let edit_out = TextEdit::multiline(&mut code_draft)
+                            .id(block_edit_id(tab_id, idx))
+                            .frame(false)
+                            .code_editor()
+                            .desired_rows(code.lines().count().clamp(2, 30))
+                            .desired_width(ui.available_width())
+                            .show(ui);
+                        if should_focus {
+                            edit_out.response.request_focus();
+                        }
+                        if edit_out.response.gained_focus() {
+                            out.next_active_block = Some(idx);
+                        }
+                        if code_draft != *code {
+                            out.updated_doc = Some(update_block_text(doc, idx, code_draft));
+                            out.record_history = true;
+                        }
+                    });
+            }
+            Block::HorizontalRule => {
+                ui.add_space(6.0);
+                let (rect, resp) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 10.0), egui::Sense::click());
+                let y = rect.center().y;
+                ui.painter().line_segment(
+                    [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+                    Stroke::new(1.5, if is_active { palette.accent } else { palette.border }),
+                );
+                if resp.clicked() {
+                    out.next_active_block = Some(idx);
+                }
+                if is_active && backspace_pressed {
+                    let (merged, target, _) = merge_with_previous(doc, idx);
+                    out.updated_doc = Some(merged);
+                    out.record_history = true;
+                    out.next_active_block = Some(target);
+                    out.request_focus_block = Some(target);
+                }
+                ui.add_space(6.0);
+            }
+            Block::Table { headers, rows } => {
+                Frame::NONE
+                    .stroke(Stroke::new(1.0, palette.border))
+                    .corner_radius(CornerRadius::same(4))
+                    .show(ui, |ui| {
+                        egui::Grid::new(("table", tab_id, idx))
+                            .striped(true)
+                            .spacing(Vec2::new(12.0, 6.0))
+                            .show(ui, |ui| {
+                                for h in headers {
+                                    ui.label(
+                                        RichText::new(h)
+                                            .strong()
+                                            .size(14.0)
+                                            .color(palette.text_primary),
+                                    );
+                                }
+                                ui.end_row();
+                                for row in rows {
+                                    for cell in row {
+                                        ui.label(
+                                            RichText::new(cell)
+                                                .size(14.0)
+                                                .color(palette.text_primary),
+                                        );
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    });
+            }
+        });
+    }
+
+    // Clicking empty space below the last block focuses the last block
+    let remaining = ui.available_size();
+    if remaining.y > 40.0 {
+        let (_, resp) = ui.allocate_exact_size(
+            Vec2::new(remaining.x.max(100.0), remaining.y.max(80.0)),
+            egui::Sense::click(),
+        );
+        if resp.clicked() {
+            let last = doc.blocks.len().saturating_sub(1);
+            out.next_active_block = Some(last);
+            out.request_focus_block = Some(last);
+        }
+    }
+
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_block_edit_events(
+    doc: &Document,
+    idx: usize,
+    original_text: &str,
+    draft: String,
+    edit_out: &egui::text_edit::TextEditOutput,
+    enter_pressed: bool,
+    backspace_pressed: bool,
+    up_pressed: bool,
+    down_pressed: bool,
+    allow_shortcuts: bool,
+    out: &mut WysiwygOutput,
+) {
+    if edit_out.response.gained_focus() {
+        out.next_active_block = Some(idx);
+    }
+
+    let cursor_byte = edit_out
+        .cursor_range
+        .map(|cr| char_idx_to_byte_idx(&draft, cr.primary.ccursor.index))
+        .unwrap_or(draft.len());
+
+    if let Some(cr) = edit_out.cursor_range {
+        let a = char_idx_to_byte_idx(&draft, cr.primary.ccursor.index);
+        let b = char_idx_to_byte_idx(&draft, cr.secondary.ccursor.index);
+        out.selection_range = Some((a.min(b), a.max(b)));
+    }
+
+    if edit_out.response.has_focus() && enter_pressed {
+        let cleaned = draft.replacen('\n', "", 1);
+        let split_pos = cursor_byte.saturating_sub(1).min(cleaned.len());
+        let doc_with_clean = update_block_text(doc, idx, cleaned);
+        let (split_doc, next_idx) = split_block(&doc_with_clean, idx, split_pos);
+        out.updated_doc = Some(split_doc);
+        out.record_history = true;
+        out.next_active_block = Some(next_idx);
+        out.request_focus_block = Some(next_idx);
+        return;
+    }
+
+    if edit_out.response.has_focus() && backspace_pressed && cursor_byte == 0 && draft == original_text
+    {
+        let (merged, target_idx, _) = merge_with_previous(doc, idx);
+        if merged != *doc {
+            out.updated_doc = Some(merged);
+            out.record_history = true;
+            out.next_active_block = Some(target_idx);
+            out.request_focus_block = Some(target_idx);
+            return;
+        }
+    }
+
+    if edit_out.response.has_focus() && up_pressed && cursor_byte == 0 && idx > 0 {
+        out.next_active_block = Some(idx - 1);
+        out.request_focus_block = Some(idx - 1);
+        return;
+    }
+
+    if edit_out.response.has_focus()
+        && down_pressed
+        && cursor_byte >= draft.len()
+        && idx + 1 < doc.blocks.len()
+    {
+        out.next_active_block = Some(idx + 1);
+        out.request_focus_block = Some(idx + 1);
+        return;
+    }
+
+    if draft != original_text {
+        if allow_shortcuts {
+            if let Some(converted) = detect_block_shortcut(&draft) {
+                let mut next = doc.clone();
+                next.blocks[idx] = converted;
+                out.updated_doc = Some(next);
+                out.record_history = true;
+                out.request_focus_block = Some(idx);
+                return;
+            }
+        }
+        out.updated_doc = Some(update_block_text(doc, idx, draft));
+        out.record_history = true;
+    }
+}
+
+fn char_idx_to_byte_idx(s: &str, char_idx: usize) -> usize {
+    s.char_indices()
+        .nth(char_idx)
+        .map_or(s.len(), |(byte_idx, _)| byte_idx)
+}
+
+pub fn render_source_editor(
+    ui: &mut egui::Ui,
+    tab_id: u64,
+    source: &str,
+    palette: &ThemePalette,
+) -> Option<String> {
+    let mut draft = source.to_string();
+    let palette_copy = *palette;
+    let mut layouter = move |ui: &egui::Ui, text: &str, wrap_width: f32| {
+        let mut job = LayoutJob {
+            wrap: egui::text::TextWrapping {
+                max_width: wrap_width,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        for (idx, line) in text.split('\n').enumerate() {
+            if idx > 0 {
+                job.append(
+                    "\n",
+                    0.0,
+                    TextFormat {
+                        font_id: FontId::new(14.0, FontFamily::Monospace),
+                        color: palette_copy.text_primary,
+                        ..Default::default()
+                    },
+                );
+            }
+            let color = if line.starts_with('#') {
+                palette_copy.accent
+            } else if line.starts_with('>') || line.starts_with("```") {
+                palette_copy.text_muted
+            } else {
+                palette_copy.text_primary
+            };
+            job.append(
+                line,
+                0.0,
+                TextFormat {
+                    font_id: FontId::new(14.0, FontFamily::Monospace),
+                    color,
+                    ..Default::default()
+                },
+            );
+        }
+        ui.fonts(|f| f.layout_job(job))
+    };
+
+    let output = TextEdit::multiline(&mut draft)
+        .id(Id::new(("wizzymark_source", tab_id)))
+        .frame(false)
+        .desired_width(ui.available_width())
+        .desired_rows(30)
+        .layouter(&mut layouter)
+        .show(ui);
+
+    if output.response.changed() {
+        Some(draft)
+    } else {
+        None
+    }
+}

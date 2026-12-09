@@ -1,0 +1,505 @@
+use std::fs;
+use std::path::PathBuf;
+
+use eframe::egui::{self, Key, Margin, ScrollArea, TopBottomPanel};
+use wizzymark_core::editor::{BlockKind, convert_block_type, update_block_text};
+use wizzymark_core::inline::{insert_markdown_link, toggle_inline_wrap};
+use wizzymark_core::search::{SearchMatch, find_matches, next_match_index, prev_match_index};
+use wizzymark_core::strings::Strings;
+use wizzymark_core::tabs::{EditorMode, TabWorkspace};
+
+use crate::chrome::{
+    ChromeAction, UnsavedDecision, render_find_bar, render_formatting_bar, render_status_bar,
+    render_tab_bar, render_unsaved_dialog,
+};
+use crate::theme::ThemeMode;
+use crate::wysiwyg::{render_source_editor, render_wysiwyg_document};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PendingClose {
+    Tab(usize),
+}
+
+pub struct WizzymarkApp {
+    workspace: TabWorkspace,
+    strings: Strings,
+    theme: ThemeMode,
+    pending_focus_block: Option<usize>,
+    last_selection: Option<(usize, usize)>,
+    find_open: bool,
+    find_focus_pending: bool,
+    find_query: String,
+    find_matches: Vec<SearchMatch>,
+    find_active: Option<usize>,
+    pending_close: Option<PendingClose>,
+    error_banner: Option<String>,
+}
+
+impl WizzymarkApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, initial_files: Vec<PathBuf>) -> Self {
+        let strings = Strings::load_default();
+        let theme = ThemeMode::Dark;
+        theme.apply(&cc.egui_ctx);
+
+        let mut workspace = TabWorkspace::new();
+        let mut error_banner = None;
+
+        for path in initial_files {
+            match fs::read_to_string(&path) {
+                Ok(content) => {
+                    workspace = workspace.open_document(path, &content);
+                }
+                Err(err) => {
+                    error_banner = Some(Strings::format_template(
+                        &strings.error_open_failed,
+                        &[("error", &err.to_string())],
+                    ));
+                }
+            }
+        }
+
+        Self {
+            workspace,
+            strings,
+            theme,
+            pending_focus_block: Some(0),
+            last_selection: None,
+            find_open: false,
+            find_focus_pending: false,
+            find_query: String::new(),
+            find_matches: Vec::new(),
+            find_active: None,
+            pending_close: None,
+            error_banner,
+        }
+    }
+
+    fn open_file_dialog(&mut self) {
+        let dialog = rfd::FileDialog::new()
+            .add_filter(&self.strings.file_filter_markdown, &["md", "markdown", "txt"])
+            .add_filter(&self.strings.file_filter_all, &["*"]);
+
+        if let Some(paths) = dialog.pick_files() {
+            for path in paths {
+                self.open_path(path);
+            }
+        }
+    }
+
+    fn open_path(&mut self, path: PathBuf) {
+        match fs::read_to_string(&path) {
+            Ok(content) => {
+                self.workspace = self.workspace.open_document(path, &content);
+                self.pending_focus_block = Some(0);
+                self.error_banner = None;
+                self.refresh_search();
+            }
+            Err(err) => {
+                self.error_banner = Some(Strings::format_template(
+                    &self.strings.error_open_failed,
+                    &[("error", &err.to_string())],
+                ));
+            }
+        }
+    }
+
+    fn save_active(&mut self, force_dialog: bool) -> bool {
+        let target_path = if force_dialog {
+            None
+        } else {
+            self.workspace.active_tab().path.clone()
+        };
+
+        let path = match target_path {
+            Some(p) => p,
+            None => {
+                let picked = rfd::FileDialog::new()
+                    .add_filter(&self.strings.file_filter_markdown, &["md", "markdown"])
+                    .add_filter(&self.strings.file_filter_all, &["*"])
+                    .set_file_name("untitled.md")
+                    .save_file();
+                match picked {
+                    Some(p) => p,
+                    None => return false,
+                }
+            }
+        };
+
+        let content = self.workspace.active_tab().source_text.clone();
+        match fs::write(&path, content) {
+            Ok(()) => {
+                self.workspace = self.workspace.mark_active_saved(Some(path));
+                self.error_banner = None;
+                true
+            }
+            Err(err) => {
+                self.error_banner = Some(Strings::format_template(
+                    &self.strings.error_save_failed,
+                    &[("error", &err.to_string())],
+                ));
+                false
+            }
+        }
+    }
+
+    fn request_close_tab(&mut self, index: usize) {
+        if let Some(tab) = self.workspace.tabs.get(index) {
+            if tab.is_dirty() {
+                self.workspace = self.workspace.select_tab(index);
+                self.pending_close = Some(PendingClose::Tab(index));
+                return;
+            }
+        }
+        self.workspace = self.workspace.close_tab(index);
+        self.refresh_search();
+    }
+
+    fn refresh_search(&mut self) {
+        if !self.find_open || self.find_query.is_empty() {
+            self.find_matches.clear();
+            self.find_active = None;
+            return;
+        }
+        self.find_matches = find_matches(&self.workspace.active_tab().document, &self.find_query);
+        self.find_active = if self.find_matches.is_empty() {
+            None
+        } else {
+            Some(0)
+        };
+    }
+
+    fn apply_inline_wrap(&mut self, marker: &str) {
+        let tab = self.workspace.active_tab();
+        if tab.mode != EditorMode::Wysiwyg {
+            return;
+        }
+        let idx = tab.active_block;
+        let Some(block) = tab.document.blocks.get(idx) else {
+            return;
+        };
+        let text = block.plain_text();
+        let (start, end) = self.last_selection.unwrap_or((0, text.len()));
+        let (updated, new_s, new_e) = toggle_inline_wrap(&text, start, end, marker);
+        let doc = update_block_text(&tab.document, idx, updated);
+        self.workspace = self.workspace.update_active_document(doc, true);
+        self.last_selection = Some((new_s, new_e));
+        self.pending_focus_block = Some(idx);
+    }
+
+    fn apply_insert_link(&mut self) {
+        let tab = self.workspace.active_tab();
+        if tab.mode != EditorMode::Wysiwyg {
+            return;
+        }
+        let idx = tab.active_block;
+        let Some(block) = tab.document.blocks.get(idx) else {
+            return;
+        };
+        let text = block.plain_text();
+        let (start, end) = self.last_selection.unwrap_or((text.len(), text.len()));
+        let (updated, new_s, new_e) = insert_markdown_link(&text, start, end, "https://");
+        let doc = update_block_text(&tab.document, idx, updated);
+        self.workspace = self.workspace.update_active_document(doc, true);
+        self.last_selection = Some((new_s, new_e));
+        self.pending_focus_block = Some(idx);
+    }
+
+    fn apply_convert_block(&mut self, kind: BlockKind) {
+        let tab = self.workspace.active_tab();
+        if tab.mode != EditorMode::Wysiwyg {
+            return;
+        }
+        let idx = tab.active_block;
+        let doc = convert_block_type(&tab.document, idx, kind);
+        self.workspace = self.workspace.update_active_document(doc, true);
+        self.pending_focus_block = Some(idx);
+    }
+
+    fn handle_chrome_action(&mut self, ctx: &egui::Context, action: ChromeAction) {
+        match action {
+            ChromeAction::SelectTab(idx) => {
+                self.workspace = self.workspace.select_tab(idx);
+                self.refresh_search();
+            }
+            ChromeAction::CloseTab(idx) => self.request_close_tab(idx),
+            ChromeAction::NewTab => {
+                self.workspace = self.workspace.new_tab();
+                self.pending_focus_block = Some(0);
+                self.refresh_search();
+            }
+            ChromeAction::OpenFile => self.open_file_dialog(),
+            ChromeAction::SaveFile => {
+                self.save_active(false);
+            }
+            ChromeAction::SaveFileAs => {
+                self.save_active(true);
+            }
+            ChromeAction::ToggleMode => {
+                self.workspace = self.workspace.toggle_active_mode();
+            }
+            ChromeAction::ToggleTheme => {
+                self.theme = self.theme.toggle();
+                self.theme.apply(ctx);
+            }
+            ChromeAction::ToggleFind => {
+                self.find_open = !self.find_open;
+                self.find_focus_pending = self.find_open;
+                self.refresh_search();
+            }
+            ChromeAction::FindQueryChanged(q) => {
+                self.find_query = q;
+                self.refresh_search();
+            }
+            ChromeAction::FindNext => {
+                self.find_active = next_match_index(self.find_active, self.find_matches.len());
+            }
+            ChromeAction::FindPrev => {
+                self.find_active = prev_match_index(self.find_active, self.find_matches.len());
+            }
+            ChromeAction::CloseFind => {
+                self.find_open = false;
+                self.find_matches.clear();
+                self.find_active = None;
+            }
+            ChromeAction::WrapInline(marker) => self.apply_inline_wrap(marker),
+            ChromeAction::InsertLink => self.apply_insert_link(),
+            ChromeAction::ConvertBlock(kind) => self.apply_convert_block(kind),
+        }
+    }
+
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        let mut triggered = None;
+        ctx.input(|i| {
+            let ctrl = i.modifiers.command;
+            let shift = i.modifiers.shift;
+
+            if ctrl && i.key_pressed(Key::T) {
+                triggered = Some(ChromeAction::NewTab);
+            } else if ctrl && i.key_pressed(Key::W) {
+                triggered = Some(ChromeAction::CloseTab(self.workspace.active_index));
+            } else if ctrl && i.key_pressed(Key::O) {
+                triggered = Some(ChromeAction::OpenFile);
+            } else if ctrl && shift && i.key_pressed(Key::S) {
+                triggered = Some(ChromeAction::SaveFileAs);
+            } else if ctrl && i.key_pressed(Key::S) {
+                triggered = Some(ChromeAction::SaveFile);
+            } else if ctrl && i.key_pressed(Key::Slash) {
+                triggered = Some(ChromeAction::ToggleMode);
+            } else if ctrl && i.key_pressed(Key::F) {
+                triggered = Some(ChromeAction::ToggleFind);
+            } else if ctrl && i.key_pressed(Key::B) {
+                triggered = Some(ChromeAction::WrapInline("**"));
+            } else if ctrl && i.key_pressed(Key::I) {
+                triggered = Some(ChromeAction::WrapInline("*"));
+            } else if ctrl && i.key_pressed(Key::Backtick) {
+                triggered = Some(ChromeAction::WrapInline("`"));
+            } else if ctrl && shift && i.key_pressed(Key::X) {
+                triggered = Some(ChromeAction::WrapInline("~~"));
+            } else if ctrl && i.key_pressed(Key::K) {
+                triggered = Some(ChromeAction::InsertLink);
+            } else if ctrl && i.key_pressed(Key::Num1) {
+                triggered = Some(ChromeAction::ConvertBlock(BlockKind::Heading(1)));
+            } else if ctrl && i.key_pressed(Key::Num2) {
+                triggered = Some(ChromeAction::ConvertBlock(BlockKind::Heading(2)));
+            } else if ctrl && i.key_pressed(Key::Num3) {
+                triggered = Some(ChromeAction::ConvertBlock(BlockKind::Heading(3)));
+            } else if ctrl && i.key_pressed(Key::Num0) {
+                triggered = Some(ChromeAction::ConvertBlock(BlockKind::Paragraph));
+            } else if ctrl && i.key_pressed(Key::Tab) {
+                self.workspace = if shift {
+                    self.workspace.prev_tab()
+                } else {
+                    self.workspace.next_tab()
+                };
+            } else if ctrl && shift && i.key_pressed(Key::Z) {
+                self.workspace = self.workspace.redo_active();
+            } else if ctrl && i.key_pressed(Key::Y) {
+                self.workspace = self.workspace.redo_active();
+            } else if ctrl && i.key_pressed(Key::Z) {
+                self.workspace = self.workspace.undo_active();
+            }
+        });
+
+        if let Some(action) = triggered {
+            self.handle_chrome_action(ctx, action);
+        }
+    }
+
+    fn handle_dropped_files(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        for path in dropped {
+            self.open_path(path);
+        }
+    }
+}
+
+impl eframe::App for WizzymarkApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handle_shortcuts(ctx);
+        self.handle_dropped_files(ctx);
+
+        let palette = self.theme.palette();
+        let active_title = self
+            .workspace
+            .active_tab()
+            .display_title(&self.strings.untitled_tab);
+        let dirty_prefix = if self.workspace.active_tab().is_dirty() {
+            "• "
+        } else {
+            ""
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
+            "{dirty_prefix}{active_title} — {}",
+            self.strings.app_title
+        )));
+
+        let mut pending_action = None;
+
+        TopBottomPanel::top("tab_bar")
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                if let Some(act) = render_tab_bar(ui, &self.workspace, &palette, &self.strings) {
+                    pending_action = Some(act);
+                }
+                if let Some(act) = render_formatting_bar(
+                    ui,
+                    &palette,
+                    &self.strings,
+                    self.workspace.active_tab().mode,
+                ) {
+                    pending_action = Some(act);
+                }
+                if self.find_open {
+                    let focus_find = self.find_focus_pending;
+                    self.find_focus_pending = false;
+                    if let Some(act) = render_find_bar(
+                        ui,
+                        &self.find_query,
+                        self.find_active,
+                        self.find_matches.len(),
+                        focus_find,
+                        &palette,
+                        &self.strings,
+                    ) {
+                        pending_action = Some(act);
+                    }
+                }
+            });
+
+        TopBottomPanel::bottom("status_bar")
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                let tab = self.workspace.active_tab();
+                let stats = tab.document.stats();
+                if let Some(act) = render_status_bar(
+                    ui,
+                    stats,
+                    tab.is_dirty(),
+                    tab.mode,
+                    self.theme,
+                    self.error_banner.as_deref(),
+                    &palette,
+                    &self.strings,
+                ) {
+                    pending_action = Some(act);
+                }
+            });
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(palette.bg_canvas)
+                    .inner_margin(Margin::symmetric(0, 8)),
+            )
+            .show(ctx, |ui| {
+                ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    let max_doc_width = 760.0_f32;
+                    let side_pad = ((ui.available_width() - max_doc_width) * 0.5).max(28.0);
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(side_pad);
+                        ui.vertical(|ui| {
+                            ui.set_max_width(max_doc_width);
+                            let tab = self.workspace.active_tab().clone();
+                            match tab.mode {
+                                EditorMode::Wysiwyg => {
+                                    let focus_req = self.pending_focus_block.take();
+                                    let wysiwyg_out = render_wysiwyg_document(
+                                        ui,
+                                        tab.id,
+                                        &tab.document,
+                                        tab.active_block,
+                                        focus_req,
+                                        &palette,
+                                        &self.strings,
+                                        &self.find_query,
+                                        &self.find_matches,
+                                        self.find_active,
+                                    );
+                                    if let Some(sel) = wysiwyg_out.selection_range {
+                                        self.last_selection = Some(sel);
+                                    }
+                                    if let Some(next_doc) = wysiwyg_out.updated_doc {
+                                        self.workspace = self
+                                            .workspace
+                                            .update_active_document(next_doc, wysiwyg_out.record_history);
+                                        self.refresh_search();
+                                    }
+                                    if let Some(next_block) = wysiwyg_out.next_active_block {
+                                        self.workspace = self.workspace.set_active_block(next_block);
+                                    }
+                                    if let Some(focus_block) = wysiwyg_out.request_focus_block {
+                                        self.pending_focus_block = Some(focus_block);
+                                    }
+                                }
+                                EditorMode::Source => {
+                                    if let Some(next_src) =
+                                        render_source_editor(ui, tab.id, &tab.source_text, &palette)
+                                    {
+                                        self.workspace = self.workspace.update_active_source(next_src);
+                                    }
+                                }
+                            }
+                            ui.add_space(48.0);
+                        });
+                    });
+                });
+            });
+
+        if let Some(action) = pending_action {
+            self.handle_chrome_action(ctx, action);
+        }
+
+        if let Some(PendingClose::Tab(tab_idx)) = self.pending_close {
+            let name = self
+                .workspace
+                .tabs
+                .get(tab_idx)
+                .map(|t| t.display_title(&self.strings.untitled_tab))
+                .unwrap_or_else(|| self.strings.untitled_tab.clone());
+            if let Some(decision) = render_unsaved_dialog(ctx, &name, &self.strings) {
+                match decision {
+                    UnsavedDecision::Save => {
+                        if self.save_active(false) {
+                            self.workspace = self.workspace.close_tab(tab_idx);
+                            self.pending_close = None;
+                        }
+                    }
+                    UnsavedDecision::Discard => {
+                        self.workspace = self.workspace.close_tab(tab_idx);
+                        self.pending_close = None;
+                    }
+                    UnsavedDecision::Cancel => {
+                        self.pending_close = None;
+                    }
+                }
+            }
+        }
+    }
+}
