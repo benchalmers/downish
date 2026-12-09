@@ -701,3 +701,19 @@ fn exit_block_below_creates_paragraph_at_end_or_moves_to_next() {
     assert_eq!(moved_idx, 1);
     assert_eq!(moved_doc.blocks.len(), 2);
 }
+
+#[test]
+fn tab_workspace_first_dirty_tab_finds_unsaved_tabs_for_window_close_guard() {
+    let ws = TabWorkspace::new();
+    assert_eq!(ws.first_dirty_tab(), None);
+
+    let ws = ws.new_tab();
+    let ws = ws.update_active_source("unsaved edit".into());
+    assert_eq!(ws.first_dirty_tab(), Some(1));
+
+    let ws = ws.select_tab(0);
+    assert_eq!(ws.first_dirty_tab(), Some(1));
+
+    let ws = ws.select_tab(1).mark_active_saved(None);
+    assert_eq!(ws.first_dirty_tab(), None);
+}

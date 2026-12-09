@@ -90,6 +90,10 @@ impl TabWorkspace {
         &self.tabs[self.active_index]
     }
 
+    pub fn first_dirty_tab(&self) -> Option<usize> {
+        self.tabs.iter().position(Tab::is_dirty)
+    }
+
     pub fn new_tab(&self) -> Self {
         let mut tabs = self.tabs.clone();
         tabs.push(Tab::empty(self.next_id));

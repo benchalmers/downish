@@ -26,6 +26,7 @@ pub enum ChromeAction {
     WrapInline(&'static str),
     InsertLink,
     ConvertBlock(BlockKind),
+    DismissError,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -358,6 +359,17 @@ pub fn render_status_bar(
                 if let Some(err) = error_banner {
                     ui.separator();
                     ui.label(RichText::new(err).size(11.5).color(palette.error_text));
+                    if ui
+                        .add(
+                            Button::new(RichText::new("×").size(12.0).color(palette.error_text))
+                                .frame(false)
+                                .min_size(Vec2::new(16.0, 16.0)),
+                        )
+                        .on_hover_text(&strings.error_dismiss_tooltip)
+                        .clicked()
+                    {
+                        action = Some(ChromeAction::DismissError);
+                    }
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -413,6 +425,12 @@ pub fn render_unsaved_dialog(
     strings: &Strings,
 ) -> Option<UnsavedDecision> {
     let mut decision = None;
+    if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        return Some(UnsavedDecision::Cancel);
+    }
+    if ctx.input(|i| i.key_pressed(Key::Enter)) {
+        return Some(UnsavedDecision::Save);
+    }
     egui::Window::new(&strings.dialog_unsaved_title)
         .collapsible(false)
         .resizable(false)

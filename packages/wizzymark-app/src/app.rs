@@ -18,6 +18,7 @@ use crate::wysiwyg::{render_source_editor, render_wysiwyg_document};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PendingClose {
     Tab(usize),
+    Window(usize),
 }
 
 pub struct WizzymarkApp {
@@ -28,10 +29,12 @@ pub struct WizzymarkApp {
     last_selection: Option<(usize, usize)>,
     find_open: bool,
     find_focus_pending: bool,
+    find_scroll_pending: bool,
     find_query: String,
     find_matches: Vec<SearchMatch>,
     find_active: Option<usize>,
     pending_close: Option<PendingClose>,
+    allow_window_close: bool,
     error_banner: Option<String>,
 }
 
@@ -66,10 +69,12 @@ impl WizzymarkApp {
             last_selection: None,
             find_open: false,
             find_focus_pending: false,
+            find_scroll_pending: false,
             find_query: String::new(),
             find_matches: Vec::new(),
             find_active: None,
             pending_close: None,
+            allow_window_close: false,
             error_banner,
         }
     }
@@ -249,21 +254,28 @@ impl WizzymarkApp {
             ChromeAction::FindQueryChanged(q) => {
                 self.find_query = q;
                 self.refresh_search();
+                self.find_scroll_pending = true;
             }
             ChromeAction::FindNext => {
                 self.find_active = next_match_index(self.find_active, self.find_matches.len());
+                self.find_scroll_pending = true;
             }
             ChromeAction::FindPrev => {
                 self.find_active = prev_match_index(self.find_active, self.find_matches.len());
+                self.find_scroll_pending = true;
             }
             ChromeAction::CloseFind => {
                 self.find_open = false;
                 self.find_matches.clear();
                 self.find_active = None;
+                self.find_scroll_pending = false;
             }
             ChromeAction::WrapInline(marker) => self.apply_inline_wrap(marker),
             ChromeAction::InsertLink => self.apply_insert_link(),
             ChromeAction::ConvertBlock(kind) => self.apply_convert_block(kind),
+            ChromeAction::DismissError => {
+                self.error_banner = None;
+            }
         }
     }
 
@@ -312,11 +324,17 @@ impl WizzymarkApp {
                     self.workspace.next_tab()
                 };
             } else if ctrl && shift && i.key_pressed(Key::Z) {
-                self.workspace = self.workspace.redo_active();
+                if self.workspace.active_tab().mode == EditorMode::Wysiwyg {
+                    self.workspace = self.workspace.redo_active();
+                }
             } else if ctrl && i.key_pressed(Key::Y) {
-                self.workspace = self.workspace.redo_active();
+                if self.workspace.active_tab().mode == EditorMode::Wysiwyg {
+                    self.workspace = self.workspace.redo_active();
+                }
             } else if ctrl && i.key_pressed(Key::Z) {
-                self.workspace = self.workspace.undo_active();
+                if self.workspace.active_tab().mode == EditorMode::Wysiwyg {
+                    self.workspace = self.workspace.undo_active();
+                }
             }
         });
 
@@ -341,6 +359,14 @@ impl WizzymarkApp {
 
 impl eframe::App for WizzymarkApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_window_close {
+            if let Some(dirty_idx) = self.workspace.first_dirty_tab() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.workspace = self.workspace.select_tab(dirty_idx);
+                self.pending_close = Some(PendingClose::Window(dirty_idx));
+            }
+        }
+
         self.handle_shortcuts(ctx);
         self.handle_dropped_files(ctx);
 
@@ -430,6 +456,8 @@ impl eframe::App for WizzymarkApp {
                             match tab.mode {
                                 EditorMode::Wysiwyg => {
                                     let focus_req = self.pending_focus_block.take();
+                                    let scroll_match = self.find_scroll_pending;
+                                    self.find_scroll_pending = false;
                                     let wysiwyg_out = render_wysiwyg_document(
                                         ui,
                                         tab.id,
@@ -441,6 +469,7 @@ impl eframe::App for WizzymarkApp {
                                         &self.find_query,
                                         &self.find_matches,
                                         self.find_active,
+                                        scroll_match,
                                     );
                                     if let Some(sel) = wysiwyg_out.selection_range {
                                         self.last_selection = Some(sel);
@@ -476,7 +505,11 @@ impl eframe::App for WizzymarkApp {
             self.handle_chrome_action(ctx, action);
         }
 
-        if let Some(PendingClose::Tab(tab_idx)) = self.pending_close {
+        if let Some(pending) = self.pending_close {
+            let (tab_idx, closing_window) = match pending {
+                PendingClose::Tab(idx) => (idx, false),
+                PendingClose::Window(idx) => (idx, true),
+            };
             let name = self
                 .workspace
                 .tabs
@@ -487,13 +520,35 @@ impl eframe::App for WizzymarkApp {
                 match decision {
                     UnsavedDecision::Save => {
                         if self.save_active(false) {
-                            self.workspace = self.workspace.close_tab(tab_idx);
-                            self.pending_close = None;
+                            if closing_window {
+                                if let Some(next_dirty) = self.workspace.first_dirty_tab() {
+                                    self.workspace = self.workspace.select_tab(next_dirty);
+                                    self.pending_close = Some(PendingClose::Window(next_dirty));
+                                } else {
+                                    self.pending_close = None;
+                                    self.allow_window_close = true;
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                }
+                            } else {
+                                self.workspace = self.workspace.close_tab(tab_idx);
+                                self.pending_close = None;
+                            }
                         }
                     }
                     UnsavedDecision::Discard => {
                         self.workspace = self.workspace.close_tab(tab_idx);
-                        self.pending_close = None;
+                        if closing_window {
+                            if let Some(next_dirty) = self.workspace.first_dirty_tab() {
+                                self.workspace = self.workspace.select_tab(next_dirty);
+                                self.pending_close = Some(PendingClose::Window(next_dirty));
+                            } else {
+                                self.pending_close = None;
+                                self.allow_window_close = true;
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        } else {
+                            self.pending_close = None;
+                        }
                     }
                     UnsavedDecision::Cancel => {
                         self.pending_close = None;

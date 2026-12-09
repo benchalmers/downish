@@ -256,6 +256,7 @@ fn render_editable_text(
     (draft, output)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_wysiwyg_document(
     ui: &mut egui::Ui,
     tab_id: u64,
@@ -267,6 +268,7 @@ pub fn render_wysiwyg_document(
     search_query: &str,
     search_matches: &[SearchMatch],
     active_match: Option<usize>,
+    scroll_to_active_match: bool,
 ) -> WysiwygOutput {
     let mut out = WysiwygOutput::none();
     let enter_pressed = ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift && !i.modifiers.command);
@@ -293,7 +295,7 @@ pub fn render_wysiwyg_document(
             Frame::NONE.inner_margin(Margin::symmetric(0, 2))
         };
 
-        block_frame.show(ui, |ui| match block {
+        let block_resp = block_frame.show(ui, |ui| match block {
             Block::Heading { level, text } => {
                 let size = heading_font_size(*level);
                 ui.add_space(if *level <= 2 { 10.0 } else { 6.0 });
@@ -711,6 +713,9 @@ pub fn render_wysiwyg_document(
                     });
             }
         });
+        if is_search_target && scroll_to_active_match {
+            block_resp.response.scroll_to_me(Some(Align::Center));
+        }
     }
 
     // Clicking empty space below the last block focuses the trailing paragraph
