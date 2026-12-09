@@ -398,13 +398,13 @@ impl WizzymarkApp {
         }
     }
 
-    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) -> Option<ChromeAction> {
         let is_wysiwyg = self.workspace.active_tab().mode == EditorMode::Wysiwyg;
         let mut did_undo = false;
         let mut did_redo = false;
         let mut select_all_blocks = false;
+        let mut deferred_format = None;
 
-        let mut triggered = None;
         if is_wysiwyg {
             ctx.input_mut(|i| {
                 if i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
@@ -416,15 +416,15 @@ impl WizzymarkApp {
                 } else if i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::A) {
                     select_all_blocks = true;
                 } else if i.consume_key(Modifiers::COMMAND, Key::B) {
-                    triggered = Some(ChromeAction::WrapInline("**"));
+                    deferred_format = Some(ChromeAction::WrapInline("**"));
                 } else if i.consume_key(Modifiers::COMMAND, Key::I) {
-                    triggered = Some(ChromeAction::WrapInline("*"));
+                    deferred_format = Some(ChromeAction::WrapInline("*"));
                 } else if i.consume_key(Modifiers::COMMAND, Key::Backtick) {
-                    triggered = Some(ChromeAction::WrapInline("`"));
+                    deferred_format = Some(ChromeAction::WrapInline("`"));
                 } else if i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::X) {
-                    triggered = Some(ChromeAction::WrapInline("~~"));
+                    deferred_format = Some(ChromeAction::WrapInline("~~"));
                 } else if i.consume_key(Modifiers::COMMAND, Key::K) {
-                    triggered = Some(ChromeAction::InsertLink);
+                    deferred_format = Some(ChromeAction::InsertLink);
                 }
             });
         }
@@ -432,21 +432,20 @@ impl WizzymarkApp {
         if did_undo {
             self.workspace = self.workspace.undo_active();
             self.mark_recovery_needed();
-            return;
+            return None;
         }
         if did_redo {
             self.workspace = self.workspace.redo_active();
             self.mark_recovery_needed();
-            return;
+            return None;
         }
         if select_all_blocks {
             let last = self.workspace.active_tab().document.blocks.len().saturating_sub(1);
             self.selected_blocks = Some((0, last));
-            return;
+            return None;
         }
-        if let Some(action) = triggered {
-            self.handle_chrome_action(ctx, action);
-            return;
+        if deferred_format.is_some() {
+            return deferred_format;
         }
 
         let mut triggered = None;
@@ -494,6 +493,7 @@ impl WizzymarkApp {
         if let Some(action) = triggered {
             self.handle_chrome_action(ctx, action);
         }
+        None
     }
 
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
@@ -523,7 +523,7 @@ impl eframe::App for WizzymarkApp {
         }
 
         self.flush_recovery_if_due(ctx);
-        self.handle_shortcuts(ctx);
+        let deferred_format = self.handle_shortcuts(ctx);
         self.handle_dropped_files(ctx);
 
         let palette = self.theme.palette();
@@ -695,7 +695,7 @@ impl eframe::App for WizzymarkApp {
                 });
             });
 
-        if let Some(action) = pending_action {
+        if let Some(action) = pending_action.or(deferred_format) {
             self.handle_chrome_action(ctx, action);
         }
 

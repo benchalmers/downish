@@ -349,14 +349,17 @@ fn render_unfocused_rich_label(
         resp
     };
 
-    if resp.clicked() {
-        let ctrl_held = ui.input(|i| i.modifiers.command);
-        if ctrl_held {
-            if let Some(url) = link_url {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                return;
-            }
+    let just_pressed = resp.hovered() && ui.input(|i| i.pointer.primary_pressed());
+    let ctrl_held = ui.input(|i| i.modifiers.command);
+
+    if resp.clicked() && ctrl_held {
+        if let Some(url) = link_url {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+            return;
         }
+    }
+
+    if (resp.clicked() || just_pressed) && !ctrl_held {
         let target_char = resp
             .interact_pointer_pos()
             .or_else(|| ui.input(|i| i.pointer.interact_pos()))
@@ -1083,6 +1086,8 @@ pub fn render_wysiwyg_document(
                         if idx != anchor {
                             out.selected_blocks_change =
                                 Some(Some((anchor.min(idx), anchor.max(idx))));
+                        } else if selected_blocks.is_some() {
+                            out.selected_blocks_change = Some(None);
                         }
                     }
                 }
