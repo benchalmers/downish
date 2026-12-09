@@ -1,6 +1,7 @@
 use eframe::egui::{
-    self, Align, Button, CornerRadius, FontFamily, FontId, Frame, Key, Layout, Margin, RichText,
-    ScrollArea, Stroke, TextEdit, Vec2, scroll_area::ScrollBarVisibility,
+    self, Align, Button, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Frame, Key,
+    Layout, Margin, RichText, ScrollArea, Sense, Stroke, TextEdit, Vec2,
+    scroll_area::ScrollBarVisibility,
 };
 use downish_core::editor::BlockKind;
 use downish_core::markdown::{Block, DocumentStats};
@@ -37,6 +38,96 @@ pub enum UnsavedDecision {
     Save,
     Discard,
     Cancel,
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix = |x: u8, y: u8| -> u8 { (x as f32 + (y as f32 - x as f32) * t).round() as u8 };
+    Color32::from_rgba_unmultiplied(
+        mix(a.r(), b.r()),
+        mix(a.g(), b.g()),
+        mix(a.b(), b.b()),
+        mix(a.a(), b.a()),
+    )
+}
+
+fn ghost_action_button(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    label: &str,
+    font_size: f32,
+    accented: bool,
+    tooltip: &str,
+    palette: &ThemePalette,
+) -> bool {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        FontId::new(font_size, FontFamily::Proportional),
+        palette.text_primary,
+    );
+    let pad = Vec2::new(8.0, 3.0);
+    let desired = galley.size() + pad * 2.0;
+    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+
+    let hovered = resp.hovered();
+    let pressed = resp.is_pointer_button_down_on();
+    if hovered {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+
+    let id = ui.make_persistent_id(id_salt);
+    let hover_t = ui.ctx().animate_bool_with_time(id.with("h"), hovered, 0.12);
+    let press_t = ui.ctx().animate_bool_with_time(id.with("p"), pressed, 0.06);
+
+    let bg_base = if accented {
+        palette.accent
+    } else {
+        palette.text_primary
+    };
+    let bg_alpha = if accented {
+        0.10 + 0.10 * hover_t + 0.08 * press_t
+    } else {
+        0.09 * hover_t + 0.08 * press_t
+    };
+
+    if bg_alpha > 0.005 {
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(5),
+            bg_base.linear_multiply(bg_alpha),
+        );
+    }
+    if hover_t > 0.01 || press_t > 0.01 {
+        let border_col = if accented {
+            palette.accent.linear_multiply(0.45 * hover_t.max(press_t))
+        } else {
+            palette.border.linear_multiply(0.8 * hover_t.max(press_t))
+        };
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(5),
+            Stroke::new(1.0, border_col),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    let text_color = if accented {
+        palette.accent
+    } else {
+        lerp_color(palette.text_muted, palette.text_primary, hover_t.max(press_t))
+    };
+    let text_galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        FontId::new(font_size, FontFamily::Proportional),
+        text_color,
+    );
+    let text_pos = egui::pos2(
+        rect.center().x - text_galley.size().x * 0.5,
+        rect.center().y - text_galley.size().y * 0.5 + press_t,
+    );
+    ui.painter().galley(text_pos, text_galley, text_color);
+
+    resp.on_hover_text(tooltip).clicked()
 }
 
 pub fn render_tab_bar(
@@ -191,47 +282,38 @@ pub fn render_tab_bar(
                 );
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    if ui
-                        .add(
-                            Button::new(
-                                RichText::new(&strings.save_as)
-                                    .size(12.0)
-                                    .color(palette.text_muted),
-                            )
-                            .frame(false),
-                        )
-                        .on_hover_text(&strings.save_as_tooltip)
-                        .clicked()
-                    {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if ghost_action_button(
+                        ui,
+                        "chrome_save_as",
+                        &strings.save_as,
+                        12.0,
+                        false,
+                        &strings.save_as_tooltip,
+                        palette,
+                    ) {
                         action = Some(ChromeAction::SaveFileAs);
                     }
-                    if ui
-                        .add(
-                            Button::new(
-                                RichText::new(&strings.save_file)
-                                    .size(12.0)
-                                    .color(palette.text_muted),
-                            )
-                            .frame(false),
-                        )
-                        .on_hover_text(&strings.save_file_tooltip)
-                        .clicked()
-                    {
+                    if ghost_action_button(
+                        ui,
+                        "chrome_save",
+                        &strings.save_file,
+                        12.0,
+                        false,
+                        &strings.save_file_tooltip,
+                        palette,
+                    ) {
                         action = Some(ChromeAction::SaveFile);
                     }
-                    if ui
-                        .add(
-                            Button::new(
-                                RichText::new(&strings.open_file)
-                                    .size(12.0)
-                                    .color(palette.text_muted),
-                            )
-                            .frame(false),
-                        )
-                        .on_hover_text(&strings.open_file_tooltip)
-                        .clicked()
-                    {
+                    if ghost_action_button(
+                        ui,
+                        "chrome_open",
+                        &strings.open_file,
+                        12.0,
+                        false,
+                        &strings.open_file_tooltip,
+                        palette,
+                    ) {
                         action = Some(ChromeAction::OpenFile);
                     }
                 });
@@ -502,75 +584,60 @@ pub fn render_status_bar(
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add(
-                            Button::new(
-                                RichText::new(&strings.help_button_label)
-                                    .size(11.5)
-                                    .color(palette.text_muted),
-                            )
-                            .frame(false)
-                            .min_size(Vec2::new(18.0, 18.0)),
-                        )
-                        .on_hover_text(&strings.help_button_tooltip)
-                        .clicked()
-                    {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if ghost_action_button(
+                        ui,
+                        "status_help",
+                        &strings.help_button_label,
+                        11.5,
+                        false,
+                        &strings.help_button_tooltip,
+                        palette,
+                    ) {
                         action = Some(ChromeAction::ToggleHelp);
                     }
-
-                    ui.separator();
 
                     let theme_label = match theme {
                         ThemeMode::Dark => &strings.theme_dark,
                         ThemeMode::Light => &strings.theme_light,
                     };
-                    if ui
-                        .add(
-                            Button::new(RichText::new(theme_label).size(11.5).color(palette.text_muted))
-                                .frame(false),
-                        )
-                        .on_hover_text(&strings.toggle_theme_tooltip)
-                        .clicked()
-                    {
+                    if ghost_action_button(
+                        ui,
+                        "status_theme",
+                        theme_label,
+                        11.5,
+                        false,
+                        &strings.toggle_theme_tooltip,
+                        palette,
+                    ) {
                         action = Some(ChromeAction::ToggleTheme);
                     }
 
-                    ui.separator();
-
-                    let toolbar_color = if toolbar_visible {
-                        palette.accent
-                    } else {
-                        palette.text_muted
-                    };
-                    if ui
-                        .add(
-                            Button::new(
-                                RichText::new(&strings.toolbar_label)
-                                    .size(11.5)
-                                    .color(toolbar_color),
-                            )
-                            .frame(false),
-                        )
-                        .on_hover_text(&strings.toggle_toolbar_tooltip)
-                        .clicked()
-                    {
+                    if ghost_action_button(
+                        ui,
+                        "status_toolbar",
+                        &strings.toolbar_label,
+                        11.5,
+                        toolbar_visible,
+                        &strings.toggle_toolbar_tooltip,
+                        palette,
+                    ) {
                         action = Some(ChromeAction::ToggleToolbar);
                     }
-
-                    ui.separator();
 
                     let mode_label = match mode {
                         EditorMode::Wysiwyg => &strings.mode_wysiwyg,
                         EditorMode::Source => &strings.mode_source,
                     };
-                    if ui
-                        .add(
-                            Button::new(RichText::new(mode_label).size(11.5).color(palette.accent))
-                                .frame(false),
-                        )
-                        .on_hover_text(&strings.toggle_mode_tooltip)
-                        .clicked()
-                    {
+                    if ghost_action_button(
+                        ui,
+                        "status_mode",
+                        mode_label,
+                        11.5,
+                        true,
+                        &strings.toggle_mode_tooltip,
+                        palette,
+                    ) {
                         action = Some(ChromeAction::ToggleMode);
                     }
 
