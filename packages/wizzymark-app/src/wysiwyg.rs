@@ -295,6 +295,42 @@ fn render_editable_text(
     (draft, output)
 }
 
+fn first_link_url(text: &str) -> Option<String> {
+    parse_inline(text).into_iter().find_map(|span| match span {
+        InlineSpan::Link { url, .. } if !url.is_empty() => Some(url),
+        _ => None,
+    })
+}
+
+fn handle_unfocused_click(
+    ui: &egui::Ui,
+    resp: egui::Response,
+    text: &str,
+    idx: usize,
+    strings: &Strings,
+    out: &mut WysiwygOutput,
+) {
+    let link_url = first_link_url(text);
+    let resp = if let Some(url) = &link_url {
+        let tip = Strings::format_template(&strings.link_open_tooltip, &[("url", url)]);
+        resp.on_hover_text(tip)
+    } else {
+        resp
+    };
+
+    if resp.clicked() {
+        let ctrl_held = ui.input(|i| i.modifiers.command);
+        if ctrl_held {
+            if let Some(url) = link_url {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                return;
+            }
+        }
+        out.next_active_block = Some(idx);
+        out.request_focus_block = Some(idx);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_wysiwyg_document(
     ui: &mut egui::Ui,
@@ -339,6 +375,14 @@ pub fn render_wysiwyg_document(
                 let size = heading_font_size(*level);
                 ui.add_space(heading_top_space(*level));
                 if is_active {
+                    let top_left = ui.cursor().left_top();
+                    ui.painter().text(
+                        egui::pos2(top_left.x - 24.0, top_left.y + size * 0.45),
+                        egui::Align2::LEFT_CENTER,
+                        format!("H{level}"),
+                        FontId::new(10.5, FontFamily::Monospace),
+                        palette.text_delimiter,
+                    );
                     let (draft, edit_out) = render_editable_text(
                         ui,
                         tab_id,
@@ -368,10 +412,7 @@ pub fn render_wysiwyg_document(
                     let job =
                         build_inline_display_job(text, size, true, false, palette, search_query);
                     let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                    if resp.clicked() {
-                        out.next_active_block = Some(idx);
-                        out.request_focus_block = Some(idx);
-                    }
+                    handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
                 }
                 if *level <= 2 {
                     let rect = ui.available_rect_before_wrap();
@@ -423,10 +464,7 @@ pub fn render_wysiwyg_document(
                     let job =
                         build_inline_display_job(text, 15.5, false, false, palette, search_query);
                     let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                    if resp.clicked() {
-                        out.next_active_block = Some(idx);
-                        out.request_focus_block = Some(idx);
-                    }
+                    handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
                 }
             }
             Block::BulletItem { indent, text } => {
@@ -469,10 +507,7 @@ pub fn render_wysiwyg_document(
                             search_query,
                         );
                         let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                        if resp.clicked() {
-                            out.next_active_block = Some(idx);
-                            out.request_focus_block = Some(idx);
-                        }
+                        handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
                     }
                 });
             }
@@ -524,10 +559,7 @@ pub fn render_wysiwyg_document(
                             search_query,
                         );
                         let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                        if resp.clicked() {
-                            out.next_active_block = Some(idx);
-                            out.request_focus_block = Some(idx);
-                        }
+                        handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
                     }
                 });
             }
@@ -579,10 +611,7 @@ pub fn render_wysiwyg_document(
                             search_query,
                         );
                         let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                        if resp.clicked() {
-                            out.next_active_block = Some(idx);
-                            out.request_focus_block = Some(idx);
-                        }
+                        handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
                     }
                 });
             }
@@ -631,10 +660,7 @@ pub fn render_wysiwyg_document(
                                 search_query,
                             );
                             let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                            if resp.clicked() {
-                                out.next_active_block = Some(idx);
-                                out.request_focus_block = Some(idx);
-                            }
+                            handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
                         }
                     });
                 let rect = response.response.rect;
@@ -758,35 +784,104 @@ pub fn render_wysiwyg_document(
                 ui.add_space(6.0);
             }
             Block::Table { headers, rows } => {
-                Frame::NONE
-                    .stroke(Stroke::new(1.0, palette.border))
+                let border_color = if is_active {
+                    palette.accent
+                } else {
+                    palette.border
+                };
+                let frame_resp = Frame::NONE
+                    .stroke(Stroke::new(1.0, border_color))
                     .corner_radius(CornerRadius::same(4))
+                    .inner_margin(Margin::same(8))
                     .show(ui, |ui| {
+                        let mut next_headers = headers.clone();
+                        let mut next_rows = rows.clone();
+                        let mut changed = false;
+
                         egui::Grid::new(("table", tab_id, idx))
                             .striped(true)
                             .spacing(Vec2::new(12.0, 6.0))
                             .show(ui, |ui| {
-                                for h in headers {
-                                    ui.label(
-                                        RichText::new(h)
-                                            .strong()
-                                            .size(14.0)
-                                            .color(palette.text_primary),
-                                    );
+                                for (col_idx, h) in next_headers.iter_mut().enumerate() {
+                                    if is_active {
+                                        let edit = TextEdit::singleline(h)
+                                            .id(Id::new(("tbl_h", tab_id, idx, col_idx)))
+                                            .frame(false)
+                                            .font(FontId::new(14.0, font_family_bold()))
+                                            .desired_width(110.0);
+                                        if ui.add(edit).changed() {
+                                            changed = true;
+                                        }
+                                    } else {
+                                        let resp = ui
+                                            .add(
+                                                egui::Label::new(
+                                                    RichText::new(h.as_str())
+                                                        .font(FontId::new(14.0, font_family_bold()))
+                                                        .color(palette.text_primary),
+                                                )
+                                                .sense(egui::Sense::click()),
+                                            )
+                                            .on_hover_text(&strings.table_edit_hint);
+                                        if resp.clicked() {
+                                            out.next_active_block = Some(idx);
+                                        }
+                                    }
                                 }
                                 ui.end_row();
-                                for row in rows {
-                                    for cell in row {
-                                        ui.label(
-                                            RichText::new(cell)
-                                                .size(14.0)
-                                                .color(palette.text_primary),
-                                        );
+                                for (row_idx, row) in next_rows.iter_mut().enumerate() {
+                                    for (col_idx, cell) in row.iter_mut().enumerate() {
+                                        if is_active {
+                                            let edit = TextEdit::singleline(cell)
+                                                .id(Id::new(("tbl_c", tab_id, idx, row_idx, col_idx)))
+                                                .frame(false)
+                                                .font(FontId::new(14.0, FontFamily::Proportional))
+                                                .desired_width(110.0);
+                                            if ui.add(edit).changed() {
+                                                changed = true;
+                                            }
+                                        } else {
+                                            let resp = ui
+                                                .add(
+                                                    egui::Label::new(
+                                                        RichText::new(cell.as_str())
+                                                            .size(14.0)
+                                                            .color(palette.text_primary),
+                                                    )
+                                                    .sense(egui::Sense::click()),
+                                                )
+                                                .on_hover_text(&strings.table_edit_hint);
+                                            if resp.clicked() {
+                                                out.next_active_block = Some(idx);
+                                            }
+                                        }
                                     }
                                     ui.end_row();
                                 }
                             });
+
+                        if changed {
+                            let mut next = doc.clone();
+                            next.blocks[idx] = Block::Table {
+                                headers: next_headers,
+                                rows: next_rows,
+                            };
+                            out.updated_doc = Some(next);
+                            out.record_history = true;
+                        }
                     });
+
+                if is_active && ctrl_enter_pressed {
+                    let (next_doc, next_idx) = exit_block_below(doc, idx);
+                    if next_doc != *doc {
+                        out.updated_doc = Some(next_doc);
+                        out.record_history = true;
+                    }
+                    out.next_active_block = Some(next_idx);
+                    out.request_focus_block = Some(next_idx);
+                } else if frame_resp.response.clicked() {
+                    out.next_active_block = Some(idx);
+                }
             }
         });
         if is_search_target && scroll_to_active_match {
