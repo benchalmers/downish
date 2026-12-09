@@ -189,6 +189,31 @@ pub fn tokenize_inline_segments(input: &str) -> Vec<StyledSegment> {
     scan_inline(input).1
 }
 
+pub fn display_char_idx_to_raw_char_idx(raw: &str, display_char_idx: usize) -> usize {
+    let mut visible_count = 0usize;
+    let mut raw_count = 0usize;
+
+    for seg in tokenize_inline_segments(raw) {
+        let seg_chars = raw[seg.range.clone()].chars().count();
+        let is_visible = !matches!(seg.style, SegmentStyle::Delimiter | SegmentStyle::LinkUrl);
+
+        if !is_visible {
+            raw_count += seg_chars;
+            continue;
+        }
+
+        if display_char_idx <= visible_count + seg_chars {
+            let offset = display_char_idx.saturating_sub(visible_count);
+            return raw_count + offset;
+        }
+
+        visible_count += seg_chars;
+        raw_count += seg_chars;
+    }
+
+    raw_count
+}
+
 fn clamp_char_boundary(text: &str, idx: usize) -> usize {
     let mut clamped = idx.min(text.len());
     while clamped > 0 && !text.is_char_boundary(clamped) {

@@ -1,12 +1,16 @@
 use eframe::egui::{
     self, Align, CornerRadius, FontFamily, FontId, Frame, Id, Key, Margin, RichText, Stroke,
-    TextEdit, TextFormat, Vec2, text::LayoutJob,
+    TextEdit, TextFormat, Vec2,
+    text::{CCursor, CCursorRange, LayoutJob},
 };
 use wizzymark_core::editor::{
     add_table_column, add_table_row, detect_block_shortcut, ensure_trailing_paragraph,
     exit_block_below, merge_with_previous, split_block, toggle_task, update_block_text,
 };
-use wizzymark_core::inline::{InlineSpan, SegmentStyle, parse_inline, tokenize_inline_segments};
+use wizzymark_core::inline::{
+    InlineSpan, SegmentStyle, display_char_idx_to_raw_char_idx, parse_inline,
+    tokenize_inline_segments,
+};
 use wizzymark_core::markdown::{Block, Document};
 use wizzymark_core::search::SearchMatch;
 use wizzymark_core::strings::Strings;
@@ -20,7 +24,7 @@ pub struct WysiwygOutput {
     pub updated_doc: Option<Document>,
     pub record_history: bool,
     pub next_active_block: Option<usize>,
-    pub request_focus_block: Option<usize>,
+    pub request_focus_block: Option<(usize, Option<usize>)>,
     pub selection_range: Option<(usize, usize)>,
     pub selected_blocks_change: Option<Option<(usize, usize)>>,
     pub drag_anchor_change: Option<Option<usize>>,
@@ -268,7 +272,7 @@ fn render_editable_text(
     italic_base: bool,
     hint: &str,
     palette: &ThemePalette,
-    should_focus: bool,
+    focus_request: Option<Option<usize>>,
 ) -> (String, egui::text_edit::TextEditOutput) {
     let mut draft = text.to_string();
     let palette_copy = *palette;
@@ -293,8 +297,16 @@ fn render_editable_text(
         .layouter(&mut layouter);
 
     let output = edit.show(ui);
-    if should_focus {
+    if let Some(target_char_idx) = focus_request {
         output.response.request_focus();
+        if let Some(c_idx) = target_char_idx {
+            let clamped = c_idx.min(draft.chars().count());
+            let mut state = output.state.clone();
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::one(CCursor::new(clamped))));
+            state.store(ui.ctx(), output.response.id);
+        }
     }
     (draft, output)
 }
@@ -306,14 +318,24 @@ fn first_link_url(text: &str) -> Option<String> {
     })
 }
 
-fn handle_unfocused_click(
-    ui: &egui::Ui,
-    resp: egui::Response,
+#[allow(clippy::too_many_arguments)]
+fn render_unfocused_rich_label(
+    ui: &mut egui::Ui,
     text: &str,
+    base_size: f32,
+    bold_base: bool,
+    italic_base: bool,
     idx: usize,
+    palette: &ThemePalette,
     strings: &Strings,
+    search_query: &str,
     out: &mut WysiwygOutput,
 ) {
+    let mut job = build_inline_display_job(text, base_size, bold_base, italic_base, palette, search_query);
+    job.wrap.max_width = ui.available_width();
+    let galley = ui.fonts(|f| f.layout_job(job));
+    let resp = ui.add(egui::Label::new(galley.clone()).sense(egui::Sense::click()));
+
     let link_url = first_link_url(text);
     let resp = if let Some(url) = &link_url {
         let tip = Strings::format_template(&strings.link_open_tooltip, &[("url", url)]);
@@ -330,8 +352,16 @@ fn handle_unfocused_click(
                 return;
             }
         }
+        let target_char = resp
+            .interact_pointer_pos()
+            .or_else(|| ui.input(|i| i.pointer.interact_pos()))
+            .map(|pos| {
+                let local = pos - resp.rect.min;
+                let display_idx = galley.cursor_from_pos(local).ccursor.index;
+                display_char_idx_to_raw_char_idx(text, display_idx)
+            });
         out.next_active_block = Some(idx);
-        out.request_focus_block = Some(idx);
+        out.request_focus_block = Some((idx, target_char));
     }
 }
 
@@ -343,7 +373,7 @@ pub fn render_wysiwyg_document(
     active_block: usize,
     selected_blocks: Option<(usize, usize)>,
     drag_anchor_block: Option<usize>,
-    pending_focus: Option<usize>,
+    pending_focus: Option<(usize, Option<usize>)>,
     palette: &ThemePalette,
     strings: &Strings,
     search_query: &str,
@@ -379,7 +409,10 @@ pub fn render_wysiwyg_document(
 
     for (idx, block) in doc.blocks.iter().enumerate() {
         let is_active = idx == active_block;
-        let should_focus = pending_focus == Some(idx);
+        let focus_request = match pending_focus {
+            Some((target_idx, cursor_opt)) if target_idx == idx => Some(cursor_opt),
+            _ => None,
+        };
         let is_search_target = highlighted_block == Some(idx);
         let is_multi_selected = selected_blocks
             .map(|(lo, hi)| idx >= lo && idx <= hi)
@@ -426,7 +459,7 @@ pub fn render_wysiwyg_document(
                         false,
                         &strings.placeholder_heading,
                         palette,
-                        should_focus,
+                        focus_request,
                     );
                     handle_block_edit_events(
                         doc,
@@ -442,10 +475,18 @@ pub fn render_wysiwyg_document(
                         &mut out,
                     );
                 } else {
-                    let job =
-                        build_inline_display_job(text, size, true, false, palette, search_query);
-                    let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                    handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
+                    render_unfocused_rich_label(
+                        ui,
+                        text,
+                        size,
+                        true,
+                        false,
+                        idx,
+                        palette,
+                        strings,
+                        search_query,
+                        &mut out,
+                    );
                 }
                 if *level <= 2 {
                     let rect = ui.available_rect_before_wrap();
@@ -478,7 +519,7 @@ pub fn render_wysiwyg_document(
                         false,
                         hint,
                         palette,
-                        should_focus,
+                        focus_request,
                     );
                     handle_block_edit_events(
                         doc,
@@ -494,10 +535,18 @@ pub fn render_wysiwyg_document(
                         &mut out,
                     );
                 } else {
-                    let job =
-                        build_inline_display_job(text, 15.5, false, false, palette, search_query);
-                    let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                    handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
+                    render_unfocused_rich_label(
+                        ui,
+                        text,
+                        15.5,
+                        false,
+                        false,
+                        idx,
+                        palette,
+                        strings,
+                        search_query,
+                        &mut out,
+                    );
                 }
             }
             Block::BulletItem { indent, text } => {
@@ -515,7 +564,7 @@ pub fn render_wysiwyg_document(
                             false,
                             "",
                             palette,
-                            should_focus,
+                            focus_request,
                         );
                         handle_block_edit_events(
                             doc,
@@ -531,16 +580,18 @@ pub fn render_wysiwyg_document(
                             &mut out,
                         );
                     } else {
-                        let job = build_inline_display_job(
+                        render_unfocused_rich_label(
+                            ui,
                             text,
                             15.5,
                             false,
                             false,
+                            idx,
                             palette,
+                            strings,
                             search_query,
+                            &mut out,
                         );
-                        let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                        handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
                     }
                 });
             }
@@ -567,7 +618,7 @@ pub fn render_wysiwyg_document(
                             false,
                             "",
                             palette,
-                            should_focus,
+                            focus_request,
                         );
                         handle_block_edit_events(
                             doc,
@@ -583,16 +634,18 @@ pub fn render_wysiwyg_document(
                             &mut out,
                         );
                     } else {
-                        let job = build_inline_display_job(
+                        render_unfocused_rich_label(
+                            ui,
                             text,
                             15.5,
                             false,
                             false,
+                            idx,
                             palette,
+                            strings,
                             search_query,
+                            &mut out,
                         );
-                        let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                        handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
                     }
                 });
             }
@@ -619,7 +672,7 @@ pub fn render_wysiwyg_document(
                             false,
                             "",
                             palette,
-                            should_focus,
+                            focus_request,
                         );
                         handle_block_edit_events(
                             doc,
@@ -635,16 +688,18 @@ pub fn render_wysiwyg_document(
                             &mut out,
                         );
                     } else {
-                        let job = build_inline_display_job(
+                        render_unfocused_rich_label(
+                            ui,
                             text,
                             15.5,
                             false,
                             false,
+                            idx,
                             palette,
+                            strings,
                             search_query,
+                            &mut out,
                         );
-                        let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                        handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
                     }
                 });
             }
@@ -668,7 +723,7 @@ pub fn render_wysiwyg_document(
                                 true,
                                 &strings.placeholder_quote,
                                 palette,
-                                should_focus,
+                                focus_request,
                             );
                             handle_block_edit_events(
                                 doc,
@@ -684,16 +739,18 @@ pub fn render_wysiwyg_document(
                                 &mut out,
                             );
                         } else {
-                            let job = build_inline_display_job(
+                            render_unfocused_rich_label(
+                                ui,
                                 text,
                                 15.5,
                                 false,
                                 true,
+                                idx,
                                 palette,
+                                strings,
                                 search_query,
+                                &mut out,
                             );
-                            let resp = ui.add(egui::Label::new(job).sense(egui::Sense::click()));
-                            handle_unfocused_click(ui, resp, text, idx, strings, &mut out);
                         }
                     });
                 let rect = response.response.rect;
@@ -747,7 +804,7 @@ pub fn render_wysiwyg_document(
                             .desired_rows(code.lines().count().clamp(2, 30))
                             .desired_width(ui.available_width())
                             .show(ui);
-                        if should_focus {
+                        if focus_request.is_some() {
                             edit_out.response.request_focus();
                         }
                         if edit_out.response.gained_focus() {
@@ -764,7 +821,7 @@ pub fn render_wysiwyg_document(
                                 out.record_history = true;
                             }
                             out.next_active_block = Some(next_idx);
-                            out.request_focus_block = Some(next_idx);
+                            out.request_focus_block = Some((next_idx, Some(0)));
                         } else if edit_out.response.has_focus()
                             && down_pressed
                             && cursor_byte >= code_draft.len()
@@ -775,14 +832,14 @@ pub fn render_wysiwyg_document(
                                 out.record_history = true;
                             }
                             out.next_active_block = Some(next_idx);
-                            out.request_focus_block = Some(next_idx);
+                            out.request_focus_block = Some((next_idx, Some(0)));
                         } else if edit_out.response.has_focus()
                             && up_pressed
                             && cursor_byte == 0
                             && idx > 0
                         {
                             out.next_active_block = Some(idx - 1);
-                            out.request_focus_block = Some(idx - 1);
+                            out.request_focus_block = Some((idx - 1, None));
                         } else if code_draft != *code {
                             out.updated_doc = Some(update_block_text(doc, idx, code_draft));
                             out.record_history = true;
@@ -806,7 +863,7 @@ pub fn render_wysiwyg_document(
                     out.updated_doc = Some(merged);
                     out.record_history = true;
                     out.next_active_block = Some(target);
-                    out.request_focus_block = Some(target);
+                    out.request_focus_block = Some((target, None));
                 } else if is_active && (enter_pressed || ctrl_enter_pressed) {
                     let (next_doc, next_idx) = exit_block_below(doc, idx);
                     if next_doc != *doc {
@@ -814,7 +871,7 @@ pub fn render_wysiwyg_document(
                         out.record_history = true;
                     }
                     out.next_active_block = Some(next_idx);
-                    out.request_focus_block = Some(next_idx);
+                    out.request_focus_block = Some((next_idx, Some(0)));
                 }
                 ui.add_space(6.0);
             }
@@ -991,7 +1048,7 @@ pub fn render_wysiwyg_document(
                         out.record_history = true;
                     }
                     out.next_active_block = Some(next_idx);
-                    out.request_focus_block = Some(next_idx);
+                    out.request_focus_block = Some((next_idx, Some(0)));
                 } else if frame_resp.response.clicked() {
                     out.next_active_block = Some(idx);
                 }
@@ -1042,7 +1099,7 @@ pub fn render_wysiwyg_document(
             out.record_history = true;
         }
         out.next_active_block = Some(target_idx);
-        out.request_focus_block = Some(target_idx);
+        out.request_focus_block = Some((target_idx, None));
     }
 
     out
@@ -1085,25 +1142,29 @@ fn handle_block_edit_events(
         out.updated_doc = Some(split_doc);
         out.record_history = true;
         out.next_active_block = Some(next_idx);
-        out.request_focus_block = Some(next_idx);
+        out.request_focus_block = Some((next_idx, Some(0)));
         return;
     }
 
     if edit_out.response.has_focus() && backspace_pressed && cursor_byte == 0 && draft == original_text
     {
-        let (merged, target_idx, _) = merge_with_previous(doc, idx);
+        let (merged, target_idx, merge_byte_col) = merge_with_previous(doc, idx);
         if merged != *doc {
+            let merge_char_col = merged
+                .blocks
+                .get(target_idx)
+                .map(|b| b.plain_text()[..merge_byte_col.min(b.plain_text().len())].chars().count());
             out.updated_doc = Some(merged);
             out.record_history = true;
             out.next_active_block = Some(target_idx);
-            out.request_focus_block = Some(target_idx);
+            out.request_focus_block = Some((target_idx, merge_char_col));
             return;
         }
     }
 
     if edit_out.response.has_focus() && up_pressed && cursor_byte == 0 && idx > 0 {
         out.next_active_block = Some(idx - 1);
-        out.request_focus_block = Some(idx - 1);
+        out.request_focus_block = Some((idx - 1, None));
         return;
     }
 
@@ -1113,7 +1174,7 @@ fn handle_block_edit_events(
         && idx + 1 < doc.blocks.len()
     {
         out.next_active_block = Some(idx + 1);
-        out.request_focus_block = Some(idx + 1);
+        out.request_focus_block = Some((idx + 1, Some(0)));
         return;
     }
 
@@ -1124,7 +1185,7 @@ fn handle_block_edit_events(
                 next.blocks[idx] = converted;
                 out.updated_doc = Some(next);
                 out.record_history = true;
-                out.request_focus_block = Some(idx);
+                out.request_focus_block = Some((idx, None));
                 return;
             }
         }

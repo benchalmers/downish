@@ -7,8 +7,8 @@ use wizzymark_core::editor::{
 };
 use wizzymark_core::history::History;
 use wizzymark_core::inline::{
-    InlineSpan, SegmentStyle, insert_markdown_link, parse_inline, toggle_inline_wrap,
-    tokenize_inline_segments,
+    InlineSpan, SegmentStyle, display_char_idx_to_raw_char_idx, insert_markdown_link, parse_inline,
+    toggle_inline_wrap, tokenize_inline_segments,
 };
 use wizzymark_core::markdown::{Block, Document, parse_markdown, serialize_markdown};
 use wizzymark_core::recovery::{
@@ -828,4 +828,33 @@ fn toggle_inline_wrap_across_blocks_bolds_and_unbolds_selection_and_supports_sin
             text: "First paragraph".into()
         }
     );
+}
+
+#[test]
+fn display_char_idx_maps_accurately_to_raw_markdown_char_idx() {
+    // Plain text: 1:1 mapping
+    assert_eq!(display_char_idx_to_raw_char_idx("Hello world", 0), 0);
+    assert_eq!(display_char_idx_to_raw_char_idx("Hello world", 5), 5);
+    assert_eq!(display_char_idx_to_raw_char_idx("Hello world", 99), 11);
+
+    // Bold: "Hello **world**!" -> displayed "Hello world!"
+    // Displayed char 8 = "Hello wo|rld!" -> raw char 10 = "Hello **wo|rld**!"
+    assert_eq!(display_char_idx_to_raw_char_idx("Hello **world**!", 8), 10);
+    // Displayed char 11 = "Hello world|!" -> raw char 15 = "Hello **world**|!"
+    assert_eq!(display_char_idx_to_raw_char_idx("Hello **world**!", 11), 15);
+
+    // Link: "See [Rust](https://rust-lang.org) now" -> displayed "See Rust now"
+    // Displayed char 6 = "See Ru|st now" -> raw char 7 = "See [Ru|st](...)"
+    assert_eq!(
+        display_char_idx_to_raw_char_idx("See [Rust](https://rust-lang.org) now", 6),
+        7
+    );
+    // Displayed char 9 = "See Rust |now" -> raw char 34 = "See [Rust](https://rust-lang.org) |now"
+    assert_eq!(
+        display_char_idx_to_raw_char_idx("See [Rust](https://rust-lang.org) now", 9),
+        34
+    );
+
+    // Unicode: "café **latte**" -> displayed "café latte"
+    assert_eq!(display_char_idx_to_raw_char_idx("café **latte**", 7), 9);
 }

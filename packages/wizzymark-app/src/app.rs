@@ -36,7 +36,7 @@ pub struct WizzymarkApp {
     show_shortcuts_help: bool,
     scroll_active_tab_pending: bool,
     saved_flash_until: Option<Instant>,
-    pending_focus_block: Option<usize>,
+    pending_focus_block: Option<(usize, Option<usize>)>,
     last_selection: Option<(usize, usize)>,
     selected_blocks: Option<(usize, usize)>,
     drag_anchor_block: Option<usize>,
@@ -97,7 +97,7 @@ impl WizzymarkApp {
             show_shortcuts_help: false,
             scroll_active_tab_pending: false,
             saved_flash_until: None,
-            pending_focus_block: Some(0),
+            pending_focus_block: Some((0, Some(0))),
             last_selection: None,
             selected_blocks: None,
             drag_anchor_block: None,
@@ -160,7 +160,7 @@ impl WizzymarkApp {
         match fs::read_to_string(&path) {
             Ok(content) => {
                 self.workspace = self.workspace.open_document(path, &content);
-                self.pending_focus_block = Some(0);
+                self.pending_focus_block = Some((0, Some(0)));
                 self.scroll_active_tab_pending = true;
                 self.selected_blocks = None;
                 self.error_banner = None;
@@ -266,7 +266,7 @@ impl WizzymarkApp {
         self.workspace = self.workspace.update_active_document(doc, true);
         self.mark_recovery_needed();
         self.last_selection = Some((new_s, new_e));
-        self.pending_focus_block = Some(idx);
+        self.pending_focus_block = Some((idx, None));
     }
 
     fn apply_insert_link(&mut self) {
@@ -285,7 +285,7 @@ impl WizzymarkApp {
         self.workspace = self.workspace.update_active_document(doc, true);
         self.mark_recovery_needed();
         self.last_selection = Some((new_s, new_e));
-        self.pending_focus_block = Some(idx);
+        self.pending_focus_block = Some((idx, None));
     }
 
     fn apply_convert_block(&mut self, kind: BlockKind) {
@@ -297,7 +297,7 @@ impl WizzymarkApp {
         let doc = convert_block_type(&tab.document, idx, kind);
         self.workspace = self.workspace.update_active_document(doc, true);
         self.mark_recovery_needed();
-        self.pending_focus_block = Some(idx);
+        self.pending_focus_block = Some((idx, None));
     }
 
     fn handle_chrome_action(&mut self, ctx: &egui::Context, action: ChromeAction) {
@@ -314,7 +314,7 @@ impl WizzymarkApp {
             }
             ChromeAction::NewTab => {
                 self.workspace = self.workspace.new_tab();
-                self.pending_focus_block = Some(0);
+                self.pending_focus_block = Some((0, Some(0)));
                 self.scroll_active_tab_pending = true;
                 self.selected_blocks = None;
                 self.refresh_search();
