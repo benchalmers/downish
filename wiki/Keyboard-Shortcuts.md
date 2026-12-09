@@ -20,6 +20,7 @@
 | --- | --- |
 | `Ctrl+/` | Toggle Seamless WYSIWYG / Raw Source Mode |
 | `Ctrl+Shift+T` | Toggle Formatting Toolbar (hidden by default) |
+| `F1` | Toggle Keyboard Shortcuts Cheatsheet |
 | `Ctrl+F` | Open or close Find bar |
 | `Enter` / `Shift+Enter` (in Find) | Next / Previous match |
 | `Esc` (in Find) | Close Find bar |

@@ -9,8 +9,8 @@ use wizzymark_core::strings::Strings;
 use wizzymark_core::tabs::{EditorMode, TabWorkspace};
 
 use crate::chrome::{
-    ChromeAction, UnsavedDecision, render_find_bar, render_formatting_bar, render_status_bar,
-    render_tab_bar, render_unsaved_dialog,
+    ChromeAction, UnsavedDecision, render_find_bar, render_formatting_bar, render_shortcuts_modal,
+    render_status_bar, render_tab_bar, render_unsaved_dialog,
 };
 use crate::theme::{ThemeMode, install_native_fonts};
 use crate::wysiwyg::{render_source_editor, render_wysiwyg_document};
@@ -26,6 +26,7 @@ pub struct WizzymarkApp {
     strings: Strings,
     theme: ThemeMode,
     show_formatting_bar: bool,
+    show_shortcuts_help: bool,
     pending_focus_block: Option<usize>,
     last_selection: Option<(usize, usize)>,
     find_open: bool,
@@ -68,6 +69,7 @@ impl WizzymarkApp {
             strings,
             theme,
             show_formatting_bar: false,
+            show_shortcuts_help: false,
             pending_focus_block: Some(0),
             last_selection: None,
             find_open: false,
@@ -252,6 +254,9 @@ impl WizzymarkApp {
             ChromeAction::ToggleToolbar => {
                 self.show_formatting_bar = !self.show_formatting_bar;
             }
+            ChromeAction::ToggleHelp => {
+                self.show_shortcuts_help = !self.show_shortcuts_help;
+            }
             ChromeAction::ToggleFind => {
                 self.find_open = !self.find_open;
                 self.find_focus_pending = self.find_open;
@@ -291,7 +296,9 @@ impl WizzymarkApp {
             let ctrl = i.modifiers.command;
             let shift = i.modifiers.shift;
 
-            if ctrl && shift && i.key_pressed(Key::T) {
+            if i.key_pressed(Key::F1) {
+                triggered = Some(ChromeAction::ToggleHelp);
+            } else if ctrl && shift && i.key_pressed(Key::T) {
                 triggered = Some(ChromeAction::ToggleToolbar);
             } else if ctrl && i.key_pressed(Key::T) {
                 triggered = Some(ChromeAction::NewTab);
@@ -517,6 +524,12 @@ impl eframe::App for WizzymarkApp {
 
         if let Some(action) = pending_action {
             self.handle_chrome_action(ctx, action);
+        }
+
+        if self.show_shortcuts_help
+            && render_shortcuts_modal(ctx, &palette, &self.strings)
+        {
+            self.show_shortcuts_help = false;
         }
 
         if let Some(pending) = self.pending_close {

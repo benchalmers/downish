@@ -20,6 +20,7 @@ pub enum ChromeAction {
     ToggleMode,
     ToggleTheme,
     ToggleToolbar,
+    ToggleHelp,
     ToggleFind,
     FindQueryChanged(String),
     FindNext,
@@ -450,6 +451,24 @@ pub fn render_status_bar(
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(
+                            Button::new(
+                                RichText::new(&strings.help_button_label)
+                                    .size(11.5)
+                                    .color(palette.text_muted),
+                            )
+                            .frame(false)
+                            .min_size(Vec2::new(18.0, 18.0)),
+                        )
+                        .on_hover_text(&strings.help_button_tooltip)
+                        .clicked()
+                    {
+                        action = Some(ChromeAction::ToggleHelp);
+                    }
+
+                    ui.separator();
+
                     let theme_label = match theme {
                         ThemeMode::Dark => &strings.theme_dark,
                         ThemeMode::Light => &strings.theme_light,
@@ -516,6 +535,61 @@ pub fn render_status_bar(
             });
         });
     action
+}
+
+pub fn render_shortcuts_modal(
+    ctx: &egui::Context,
+    palette: &ThemePalette,
+    strings: &Strings,
+) -> bool {
+    let mut should_close = ctx.input(|i| i.key_pressed(Key::Escape));
+    egui::Window::new(&strings.help_modal_title)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .default_width(480.0)
+        .show(ctx, |ui| {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(&strings.help_section_files)
+                    .size(13.5)
+                    .color(palette.accent),
+            );
+            ui.label(
+                RichText::new(&strings.help_files_body)
+                    .size(12.5)
+                    .color(palette.text_primary),
+            );
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new(&strings.help_section_editing)
+                    .size(13.5)
+                    .color(palette.accent),
+            );
+            ui.label(
+                RichText::new(&strings.help_editing_body)
+                    .size(12.5)
+                    .color(palette.text_primary),
+            );
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new(&strings.help_section_prefixes)
+                    .size(13.5)
+                    .color(palette.accent),
+            );
+            ui.label(
+                RichText::new(&strings.help_prefixes_body)
+                    .size(12.5)
+                    .color(palette.text_primary),
+            );
+            ui.add_space(12.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button(&strings.help_close).clicked() {
+                    should_close = true;
+                }
+            });
+        });
+    should_close
 }
 
 pub fn render_unsaved_dialog(
