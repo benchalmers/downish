@@ -962,3 +962,21 @@ fn parse_and_tokenize_nested_bold_and_italic_combinations() {
     assert_eq!(rebuilt, input);
     assert!(segs.iter().any(|s| s.style == SegmentStyle::BoldItalic));
 }
+
+#[test]
+fn tab_workspace_open_new_file_binds_nonexistent_path_to_empty_tab() {
+    let path = PathBuf::from("C:/notes/brand-new.md");
+    let ws = TabWorkspace::new().open_new_file(path.clone());
+
+    assert_eq!(ws.tabs.len(), 1);
+    assert_eq!(ws.active_tab().path, Some(path.clone()));
+    assert_eq!(ws.active_tab().display_title("Untitled"), "brand-new.md");
+    assert_eq!(ws.active_tab().document, Document::empty());
+    assert!(!ws.active_tab().is_dirty());
+
+    // Editing marks it dirty and keeps the target path ready for Ctrl+S
+    let edited = update_block_text(&ws.active_tab().document, 0, "# Fresh note".into());
+    let ws = ws.update_active_document(edited, true);
+    assert!(ws.active_tab().is_dirty());
+    assert_eq!(ws.active_tab().path, Some(path));
+}

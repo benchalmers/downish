@@ -78,10 +78,21 @@ impl DownishApp {
             }
         }
 
-        for path in initial_files {
+        let cwd = std::env::current_dir().ok();
+        for raw_path in initial_files {
+            let path = if raw_path.is_absolute() {
+                raw_path
+            } else if let Some(dir) = &cwd {
+                dir.join(&raw_path)
+            } else {
+                raw_path
+            };
             match fs::read_to_string(&path) {
                 Ok(content) => {
                     workspace = workspace.open_document(path, &content);
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    workspace = workspace.open_new_file(path);
                 }
                 Err(err) => {
                     error_banner = Some(Strings::format_template(
@@ -200,6 +211,12 @@ impl DownishApp {
                 }
             }
         };
+
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = fs::create_dir_all(parent);
+            }
+        }
 
         let content = self.workspace.active_tab().source_text.clone();
         match fs::write(&path, content) {

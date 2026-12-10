@@ -131,6 +131,10 @@ impl TabWorkspace {
         }
     }
 
+    pub fn open_new_file(&self, path: PathBuf) -> Self {
+        self.open_document(path, "")
+    }
+
     pub fn close_tab(&self, index: usize) -> Self {
         if index >= self.tabs.len() {
             return self.clone();
